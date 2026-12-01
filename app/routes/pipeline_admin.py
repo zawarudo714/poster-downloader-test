@@ -3790,10 +3790,12 @@ def api_review_queue(
                                 ProcessedImage.id.asc()).all()):
             siblings.setdefault(row.saved_poster_id, []).append(row)
 
+    from .. import signature as SIG
+    sig_base = SIG.settings_for(db, project)     # once per request, not per picture
+
     def _signature_for_screen(db_, project_, row):
         """What the screen should draw, or None when nothing is painted."""
-        from .. import signature as SIG
-        place = SIG.placement(db_, project_, row)
+        place = SIG.placement(db_, project_, row, base=sig_base)
         if place is None:
             return None
         return {

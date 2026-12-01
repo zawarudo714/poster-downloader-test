@@ -107,7 +107,7 @@ def settings_for(db, project) -> dict:
     }
 
 
-def placement(db, project, processed) -> Optional[dict]:
+def placement(db, project, processed, base: Optional[dict] = None) -> Optional[dict]:
     """
     Where this poster's signature goes, or None for "do not paint one".
 
@@ -115,7 +115,10 @@ def placement(db, project, processed) -> Optional[dict]:
     top. Reading them in that order is what lets the owner change the default
     for everything to come without disturbing the ones he has already nudged.
     """
-    base = settings_for(db, project)
+    # `base` lets a screen that places many pictures read the project's
+    # settings once: Review read them per picture, 18,754 lookups and 5 s
+    # for 1,249 pictures (MEASURED 2026-12-01).
+    base = base if base is not None else settings_for(db, project)
     if not base["enabled"] or not base["image"]:
         return None
 

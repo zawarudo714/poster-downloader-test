@@ -15,6 +15,7 @@ cost far more to read, answer a different question, and on a mounted working
 copy `git status` cannot refresh its index — it reports stale answers with
 no warning.
 
+- **2026-12-01 12:34** · `[178.105.34.144]` · `269a9caf` · v303 · v303: worker queue and Peek worker built in one batch (3.5 s to 0.14 s)
 - **2026-11-17 12:06** · `[178.105.34.144]` · `31c32595` · v302 · v302: keep turned-down worker pictures in data/rejected_originals instead of deleting them
 - **2026-11-17 11:33** · `[178.105.34.144]` · `1c387916` · v301 · v301: Usage pay table loads in 0.07 s instead of 21 s; panels report a slow answer
 - **2026-11-17 11:27** · `[178.105.34.144]` · `b153b9f9` · v300 · v300: Usage worker pay counts Pay and Paid by save month at each run's rate; To pay column
@@ -44,4 +45,3 @@ no warning.
 - **2026-10-29 00:35** · `[178.105.34.144]` · `8db47f68` · v268 · deploy v268 (with v267): dead TeePublic timer jobs removed; hand-named pictures keep their mark until painted
 - **2026-10-28 23:43** · `[178.105.34.144]` · `ae58e24a` · v266 · deploy v266
 - **2026-10-26 12:28** · `[178.105.34.144]` · `a39cf543` · v265 · deploy v265
-- **2026-10-23 12:56** · `[178.105.34.144]` · `98e09ed3` · v264 · deploy v264

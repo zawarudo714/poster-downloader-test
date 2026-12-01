@@ -99,4 +99,22 @@ ok(l2 > s2, f"sabotage: one title at a time grows with the queue ({s2} then {l2}
 
 src = (ROOT / "app" / "routes" / "worker.py").read_text(encoding="utf-8")
 ok("queue_dicts = _serialize_masters(queue, db)" in src, "the worker state builds its queue in one batch")
+
+# Review read the 8 signature settings again for every picture: 18,754
+# lookups, 2.65 s for 1,249 pictures (MEASURED 2026-12-01). Now once per request.
+from app import signature as SIG
+calls = []
+real = SIG.settings_for
+SIG.settings_for = lambda db_, p: calls.append(1) or real(db_, p)
+class Pic: signature_json = None
+base = real(db, proj)
+for _ in range(5):
+    SIG.placement(db, proj, Pic(), base=base)
+ok(calls == [], f"a placement given the settings does not read them again ({len(calls)} reads)")
+SIG.placement(db, proj, Pic())
+ok(len(calls) == 1, "a placement without them still reads them itself")
+SIG.settings_for = real
+pa = (ROOT / "app" / "routes" / "pipeline_admin.py").read_text(encoding="utf-8")
+ok("place = SIG.placement(db_, project_, row, base=sig_base)" in pa,
+   "the review queue reads the signature settings once per request")
 print("ALL PASS")

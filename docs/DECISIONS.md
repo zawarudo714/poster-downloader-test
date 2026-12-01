@@ -5,6 +5,30 @@ A replaced decision stays here, marked SUPERSEDED, never deleted.
 Older decisions are tagged `DECIDED <date>` where they apply (in the docs and
 in `AUDIT.md`); search for `DECIDED` to find them.
 
+- 2026-12-01 · When a Junique upload run stops by itself (a failed design, Chrome
+  closed, every shop full, an unexpected error), the uploader shows a red box on
+  top of every window and beeps every 2 s until OK (10 minutes at most). Stop
+  pressed by the owner gives no box · owner's request: long runs (20+) must not
+  fail silently · `junique_upload.py` `App.alert`, `test_window.py` 3b (laptop
+  tool, no deploy)
+- 2026-12-01 · The Junique uploader leaves Shower Curtain, Fleece Blanket
+  (1:1) and Beach towel (5:4) OFF on every new design (they were on); every
+  other product keeps its state. Designs already on Junique are not changed ·
+  owner's request; these are the three Junique's low-resolution box named
+  (2026-11-26) · `junique_upload.py` `PRODUCT_RULES`, `test_window.py` 5a,
+  `docs/facts/JUNIQUE.md` "The products screen" (laptop tool, no deploy)
+- 2026-11-26 · Junique uploads fill one shop to 100, then the next
+  (`tools/junique/shops.json`, in order; the owner adds a third later). The
+  tool counts its own uploads per shop (older ones and Taj Mahal by hand =
+  Shop 1, 95 on that day, matching Junique) and also reads Junique's counter;
+  a shop Junique shows full is passed over · owner's request · `ledger.py`
+  `current_shop`, `junique_upload.py` `open_shop` (laptop tool, no deploy)
+- 2026-11-26 · The 5 hand uploads Junique's quality check deactivated (Christ
+  the Redeemer, Mount Everest, Mount Rushmore, Tehran, Vatican City; pre-grain
+  files) are marked "fetch again" in `MANUAL_UPLOADS.csv`; the owner deletes the
+  old designs on Junique himself; the uploader's "Fetch re-uploads only" button
+  fetches just the "fetch again" picks, never the queue · owner's request ·
+  `tools/junique/ledger.py` `redo_list`, `fetch(only=)` (laptop tool, no deploy)
 - 2026-11-17 · Worker pictures the owner turns down (any flagged one, and any
   he deletes himself) are moved to `data/rejected_originals/` with a line in
   `index.jsonl`, not deleted; the admin's own picks are still deleted · owner:

@@ -37,9 +37,37 @@ from selenium.webdriver.common.keys import Keys
 
 import psutil
 
+try:
+    import winsound                 # Windows only; the alert still shows without it
+except ImportError:
+    winsound = None
+
 import ledger as L
 
 DESIGNS_URL = "https://www.juniqe.com/creator-suite/designs"
+# Junique's own shop counter, as the owner's screenshots show it (2026-11-26):
+# "95 out of maximum 100 designs" on the add card, "100 of 100 designs
+# created" on the card of a full shop. An empty shop shows neither.
+COUNT_RES = (re.compile(r"(\d+)\s+out of maximum\s+(\d+)\s+designs", re.I),
+             re.compile(r"(\d+)\s+of\s+(\d+)\s+designs created", re.I))
+EMPTY_SHOP = "Your shop has no designs yet"
+# The add button: a shop with designs has the data-cy card; an empty shop
+# shows "Create a new design" instead (owner's screenshot of Shop 2, 2026-11-26;
+# whether it is a button or a link is not known, so both are accepted).
+ADD_XPATH = ("//button[@data-cy='add-new-design-button']"
+             " | //*[self::button or self::a][contains(normalize-space(.), 'Create a new design')]")
+
+
+LOW_RES = "Resolution is too low for some products"
+CONTINUE_XPATH = ".//*[self::button or @role='button'][normalize-space()='Continue']"
+LOW_RES_BOX = (f"//*[contains(normalize-space(.), '{LOW_RES}')]"
+               "[.//*[self::button or @role='button'][normalize-space()='Continue']]")
+
+
+def designs_url(shop_id: str | None) -> str:
+    """The designs page of one shop; the link the owner copied has the shop
+    as `active-shop-id` (2026-11-26)."""
+    return f"{DESIGNS_URL}?active-shop-id={shop_id}" if shop_id else DESIGNS_URL
 PROFILE = L.LOCAL / "chrome_profile"
 SHOTS = L.LOCAL / "screenshots"
 RUN_LOG = L.LOCAL / "run_log.txt"          # every window line, with the time
@@ -59,13 +87,16 @@ PRODUCT_RULES = [
     ("sticker sheet", False), ("phone case", False), ("doormat", False),
     ("beach towel (16:9)", False), ("fleece blanket (4:3)", False), ("cushion (3:2)", False),
     ("baby bib", False),              # the owner, 2026-11-05: the bib stays off
-    ("tea towel", True), ("beach towel (5:4)", True),
+    # The owner, 2026-12-01: these three stay off. They are the three Junique
+    # named in "Resolution is too low for some products" (2026-11-26).
+    ("shower curtain", False), ("fleece blanket (1:1)", False), ("beach towel (5:4)", False),
+    ("tea towel", True),
     ("towel", False),
     ("poster", True), ("notebook", True), ("sticker", True),
     ("t-shirt", True), ("hoodie", True), ("sweatshirt", True), ("romper", True),
     ("baby", True), ("kids", True), ("tote bag", True),
-    ("ceramic mug", True), ("enamel mug", True), ("shower curtain", True),
-    ("fleece blanket (1:1)", True), ("cushion (1:1)", True),
+    ("ceramic mug", True), ("enamel mug", True),
+    ("cushion (1:1)", True),
     ("backlit film", True), ("pvc banner", True), ("wallpaper", True),
 ]
 
@@ -114,6 +145,11 @@ class Net:
     def since(self, mark: int):
         self.drain()
         return self.seen[mark:]
+
+
+def beep():
+    if winsound is not None:
+        winsound.MessageBeep(winsound.MB_ICONHAND)
 
 
 def short(e: Exception) -> str:
@@ -218,9 +254,37 @@ class Junique:
         return m.group(1) if m else None
 
     # the steps
-    def new_design(self):
-        self.d.get(DESIGNS_URL)
-        btn = self.find_visible("//button[@data-cy='add-new-design-button']", 30, "'Add new design'"
+    def open_shop(self, shop_id, timeout=30):
+        """Open a shop's designs page and read Junique's own count.
+        Returns (designs, cap), (0, None) for an empty shop, or None when no
+        count shows (the tool's own count is used then)."""
+        self.d.get(designs_url(shop_id))
+        end = time.time() + timeout
+        add_seen = None
+        while time.time() < end:
+            try:
+                text = self.d.find_element(By.TAG_NAME, "body").text
+            except Exception:              # noqa: BLE001 — page still loading
+                text = ""
+            for rx in COUNT_RES:
+                m = rx.search(text)
+                if m:
+                    return int(m.group(1)), int(m.group(2))
+            if EMPTY_SHOP.lower() in text.lower():
+                return 0, None
+            if self.d.find_elements(By.XPATH, ADD_XPATH):
+                add_seen = add_seen or time.time()
+                if time.time() - add_seen > 3:     # button there, no counter: give up reading
+                    return None
+            time.sleep(POLL)
+            if self.stop.is_set():
+                raise StepError("stopped by you")
+        return None
+
+    def new_design(self, shop_id=None, reload=True):
+        if reload:
+            self.d.get(designs_url(shop_id))
+        btn = self.find_visible(ADD_XPATH, 30, "'Add new design'"
                                 " (are you signed in to Junique in this Chrome?)")
         self.js_click(btn)
         end = time.time() + 30
@@ -569,11 +633,42 @@ class Junique:
         raise StepError(f"Save & exit was clicked {clicks} times over {int(time.time() - start)} s"
                         f"{' (with one reload)' if reloaded else ''} and Junique never saved")
 
+    def low_res_continue(self) -> bool:
+        """Junique's "Resolution is too low for some products" box (Mount
+        Rushmore, draft 733235, 2026-11-26, the owner's screenshot): it lists
+        the products it will switch off, with Cancel and Continue. Continue
+        is what the quality check would do anyway, so the tool clicks it and
+        logs which products went off. True when it clicked."""
+        boxes = self.d.find_elements(By.XPATH, LOW_RES_BOX)
+        if not boxes:
+            return False
+        box = boxes[-1]                    # the innermost: descendants come after ancestors
+        try:
+            if not box.is_displayed():
+                return False
+            btns = [b for b in box.find_elements(By.XPATH, CONTINUE_XPATH) if b.is_displayed()]
+            products = [t.strip() for t in box.text.splitlines()
+                        if t.strip() and t.strip() not in ("Cancel", "Continue")
+                        and LOW_RES.lower() not in t.lower() and "automatically disable" not in t]
+        except Exception:                  # noqa: BLE001 — the box went away; look again
+            return False
+        if not btns:
+            self.log("  Junique shows 'Resolution is too low' but no Continue button was found")
+            return False
+        self.log(f"  Junique: resolution too low for {', '.join(products) or '(no list read)'}; "
+                 f"clicked Continue, so Junique switches those off")
+        self.js_click(btns[0])
+        return True
+
     def saved_and_left(self, timeout):
-        end, anyway_at = time.time() + timeout, 0.0
+        end, anyway_at, low_at = time.time() + timeout, 0.0, 0.0
         while time.time() < end:
             if re.search(r"/creator-suite/designs/\d+", self.d.current_url):
                 return True
+            # Once per 10 s, like "Save anyway": the box may stay up while Junique saves.
+            if time.time() - low_at >= 10 and self.low_res_continue():
+                low_at = time.time()
+                end = max(end, low_at + 60)
             for b in self.d.find_elements(By.XPATH, "//button[normalize-space()='Save anyway']"):
                 # Cortina, draft 706464 (2026-11-06): Junique said "Something
                 # went wrong", the button went away mid-check and the stale
@@ -627,7 +722,7 @@ class Junique:
         said = "requests: " + (", ".join(sent) or "none") if sent is not None else "requests not readable"
         return said + ("; 'Something went wrong' is showing" if wrong else "; no error showing")
 
-    def details(self, title, first=10, after_reload=30):
+    def details(self, title, first=10, after_reload=30, close_wait=5, save_wait=20):
         # London (706551, 2026-11-06) came back from Save & exit showing
         # "Start with your design" and stayed so; after a reload the page
         # showed its 31 products and Rename (MEASURED). Draft 705258 was
@@ -649,19 +744,85 @@ class Junique:
                     raise EmptyDesign("the saved design is empty on Junique ('Start with your design'), "
                                     "even after a reload: the picture and products were not kept")
         self.js_click(found)
-        box = self.find_visible("//input[@placeholder='Name']", 10, "the Name box")
+        name_box = "//input[@placeholder='Name']"
+        box = self.find_visible(name_box, 10, "the Name box")
         box.send_keys(Keys.CONTROL, "a")
         box.send_keys(Keys.DELETE)
         box.send_keys(title[:60])
-        self.click_text("button", "Save", 10)
-        self.find_visible("//*[contains(normalize-space(), 'Successfully saved!')]", 15,
-                          "'Successfully saved!'")
+        mark = self.net.mark()
+        # Junique renamed the box's button from "Save" to "Apply" (MEASURED
+        # 2026-11-26, Mount Rushmore, draft 733235); either is clicked. On
+        # 2026-12-01 (draft 740228) the tool's Apply left the box open, and the
+        # owner's click a few minutes later closed it (MEASURED). So Apply is
+        # clicked again while the box stays open.
+        apply = "//button[normalize-space()='Save' or normalize-space()='Apply']"
+        for _ in range(3):
+            self.js_click(self.find_visible(apply, 10, "'Apply' (or 'Save') in the Rename box"))
+            if self.closed(name_box, close_wait):
+                break
+            self.log("  the Rename box did not close; clicking Apply again")
+        else:
+            raise StepError("Apply was clicked 3 times but the Rename box did not close")
         terms = self.d.find_element(By.ID, "v2-termsAndConditions")
         if not terms.is_selected():
             self.js_click(terms)
             self.pause(0.5)
         if not self.d.find_element(By.ID, "v2-termsAndConditions").is_selected():
             raise StepError("the rights box did not tick")
+        # Since 2026-12-01 Apply only checks the name (POST .../protected-terms-check)
+        # and closes the box; the name shows on the page but is kept only once
+        # "Save changes" sends PUT /designs/<id> (MEASURED on draft 740228). The
+        # old "Save" sent that PUT itself. So the PUT is the proof, not the
+        # name on the page.
+        for _ in range(2):
+            if self.name_saved(mark, 0):
+                return
+            btn = self.enabled_button("//button[@data-cy='save-changes']", 10, "Save changes")
+            self.js_click(btn)
+            if self.name_saved(mark, save_wait):
+                return
+            self.log("  'Save changes' was not confirmed; clicking it again")
+        raise StepError("the name was not saved: Junique answered no PUT for the design "
+                        "after 'Save changes' was clicked twice")
+
+    def closed(self, xpath, limit):
+        """True once no element of `xpath` is visible; False at the time limit."""
+        end = time.time() + limit
+        while True:
+            try:
+                if not any(e.is_displayed() for e in self.d.find_elements(By.XPATH, xpath)):
+                    return True
+            except Exception:              # noqa: BLE001 — redrawn; look again
+                pass
+            if time.time() > end:
+                return False
+            self.wait(POLL)
+
+    def name_saved(self, mark, limit):
+        """True once Junique answers PUT .../designs/<id>; False at the time limit."""
+        end = time.time() + limit
+        while True:
+            for method, url, status in self.net.since(mark):
+                if method == "PUT" and re.search(r"/api/v1/designs/\d+(\?|$)", url):
+                    if status < 300:
+                        return True
+                    raise StepError(f"Junique refused the name ({status})")
+            if time.time() >= end:
+                return False
+            self.wait(min(0.5, limit))
+
+    def enabled_button(self, xpath, timeout, what):
+        end = time.time() + timeout
+        while True:
+            btn = self.find_visible(xpath, 10, what)
+            try:
+                if btn.get_dom_attribute("disabled") is None:
+                    return btn
+            except Exception:              # noqa: BLE001 — redrawn; look again
+                pass
+            if time.time() > end:
+                raise StepError(f"{what} stayed greyed out for {timeout} s")
+            self.wait(POLL)
 
     def publish(self, junique_id, auto: bool, wait_minutes: int, enable_wait=30, confirm_wait=20):
         mark = self.net.mark()
@@ -683,17 +844,7 @@ class Junique:
             raise StepError("Publish was not confirmed in time")
 
     def enabled_publish(self, timeout):
-        end = time.time() + timeout
-        while True:
-            btn = self.find_visible("//button[@data-cy='publish-button']", 10, "Publish")
-            try:
-                if btn.get_dom_attribute("disabled") is None:
-                    return btn
-            except Exception:              # noqa: BLE001 — redrawn; look again
-                pass
-            if time.time() > end:
-                raise StepError(f"Publish stayed greyed out for {timeout} s")
-            self.wait(POLL)
+        return self.enabled_button("//button[@data-cy='publish-button']", timeout, "Publish")
 
     def confirmed(self, junique_id, mark, limit):
         """True once Junique's PATCH .../status answers; False at the time limit."""
@@ -709,13 +860,14 @@ class Junique:
                 raise StepError("stopped by you before Publish")
         return False
 
-    def one(self, d, auto, wait_minutes):
+    def one(self, d, auto, wait_minutes, shop_id=None):
         path = Path(d["file"])
         if not path.exists():
             raise StepError(f"the file is not in the folder any more ({path})")
         t = [time.time()]
         lap = lambda: t.append(time.time()) or round(t[-1] - t[-2])
-        self.new_design()
+        # The shop's page is open already (open_shop, just before).
+        self.new_design(shop_id, reload=shop_id is None)
         jid = self.design_id()
         self.upload(path)
         took = f"new design and upload {lap()} s"
@@ -765,6 +917,10 @@ class App:
         self.count.pack(side="left", padx=4)
         self.b_fetch = tk.Button(top, text="Fetch", command=self.fetch)
         self.b_fetch.pack(side="left", padx=4)
+        # Only the CSV's "fetch again" picks, nothing from the queue
+        # (2026-11-26: the five deactivated hand uploads).
+        self.b_redo = tk.Button(top, text="Fetch re-uploads only", command=self.fetch_redo)
+        self.b_redo.pack(side="left", padx=4)
         self.b_chrome = tk.Button(top, text="Open Chrome (sign in once)", command=self.open_chrome)
         self.b_chrome.pack(side="left", padx=4)
         row = tk.Frame(root, padx=10)
@@ -799,7 +955,41 @@ class App:
         self.job = None
         self.out = scrolledtext.ScrolledText(root, height=26, font=("Consolas", 9))
         self.out.pack(fill="both", expand=True, padx=10, pady=(0, 10))
+        self.alerts: list[str] = []          # every alert shown, for the window check
+        self.alert_at = None                 # None: the middle of the screen
         self.show_summary()
+
+    def alert(self, text):
+        """Take over the screen when a run stops by itself (safe from any
+        thread). The owner, 2026-12-01: in a run of 20+ designs a failure
+        must not go unnoticed. The box stays on top of every window and
+        beeps every 2 s until OK is pressed (10 minutes at most)."""
+        self.alerts.append(text)
+        self.root.after(0, lambda: self._popup(text))
+
+    def _popup(self, text):
+        self.root.deiconify()
+        self.root.lift()
+        w = tk.Toplevel(self.root, bg="#c62828", padx=30, pady=24)
+        w.title("Junique uploader: the run stopped")
+        w.attributes("-topmost", True)
+        tk.Label(w, text="The Junique upload stopped", bg="#c62828", fg="white",
+                 font=("Segoe UI", 20, "bold")).pack(anchor="w")
+        tk.Label(w, text=text, bg="#c62828", fg="white", font=("Segoe UI", 13),
+                 wraplength=640, justify="left").pack(anchor="w", pady=(10, 18))
+        tk.Button(w, text="OK, I have seen it", font=("Segoe UI", 13, "bold"),
+                  command=w.destroy).pack(anchor="e")
+        w.update_idletasks()
+        w.geometry(self.alert_at or f"+{(w.winfo_screenwidth() - w.winfo_reqwidth()) // 2}"
+                                    f"+{(w.winfo_screenheight() - w.winfo_reqheight()) // 3}")
+        w.focus_force()
+
+        def ring(left):
+            if left and w.winfo_exists():
+                beep()
+                w.after(2000, ring, left - 1)
+        ring(300)
+        return w
 
     def log(self, text):
         self.root.after(0, lambda: (self.out.insert("end", text + "\n"), self.out.see("end")))
@@ -814,8 +1004,12 @@ class App:
     def show_summary(self):
         led = L.load()
         s = L.summary(led)
+        try:
+            shops = " · " + L.shops_line(led, L.load_shops())
+        except Exception as e:             # noqa: BLE001 — the summary must still show
+            shops = f" · shops.json: {e}"
         self.status.config(text=f"Uploaded {s['uploaded']} · waiting {s['waiting']} · gave up "
-                                f"{s['gave_up']} · in this batch {len(L.batch_todo(led))}")
+                                f"{s['gave_up']} · in this batch {len(L.batch_todo(led))}{shops}")
 
     def set_busy(self, text):
         """Show what is running now (safe from any thread)."""
@@ -834,7 +1028,7 @@ class App:
         if self.job:
             return
         self.job = (what, time.time())
-        for b in (self.b_fetch, self.b_chrome, self.b_upload):
+        for b in (self.b_fetch, self.b_redo, self.b_chrome, self.b_upload):
             b.config(state="disabled")
         self.b_stop.config(state="normal" if stoppable else "disabled")
         self.busy.config(text=f"{what}: starting…", fg="#b26a00")
@@ -846,7 +1040,7 @@ class App:
             self.job = None
             self.bar.stop()
             self.bar_secs.config(text="")
-            for b in (self.b_fetch, self.b_chrome, self.b_upload):
+            for b in (self.b_fetch, self.b_redo, self.b_chrome, self.b_upload):
                 b.config(state="normal")
             self.b_stop.config(state="disabled", text="Stop")
             self.busy.config(text="Ready.", fg="#555")
@@ -857,6 +1051,9 @@ class App:
                 fn()
             except Exception as e:             # noqa: BLE001 — shown, never swallowed
                 self.log(f"STOPPED: {short(e)}")
+                if stoppable:                  # a long run (Upload) the owner may not watch
+                    self.alert(f"{what} stopped on an error the tool did not expect:\n{short(e)}\n\n"
+                               "Tell Claude what the log says.")
             self.root.after(0, done)
         threading.Thread(target=run, daemon=True).start()
 
@@ -872,6 +1069,20 @@ class App:
             self.log(line)
             self.set_busy(line.strip())
         self.background(f"Fetching {n}", lambda: L.fetch(n, emit=emit))
+
+    def fetch_redo(self):
+        def emit(line):
+            self.log(line)
+            self.set_busy(line.strip())
+
+        def job():
+            ids = L.redo_list(L.load(), L.manual_wanted())
+            if not ids:
+                emit("No re-uploads waiting (MANUAL_UPLOADS.csv has no 'fetch again' row left).")
+                return
+            emit(f"Re-uploads: {len(ids)} designs ({', '.join(map(str, ids))}).")
+            return L.fetch(len(ids), emit=emit, only=ids)
+        self.background("Fetching re-uploads", job)
 
     def alive(self) -> bool:
         if self.driver is None:
@@ -899,7 +1110,11 @@ class App:
         def go():
             d = self.chrome()
             self.set_busy("loading the Junique designs page…")
-            d.get(DESIGNS_URL)
+            try:
+                shop = L.current_shop(L.load(), L.load_shops())
+            except Exception:              # noqa: BLE001 — any page will do for signing in
+                shop = None
+            d.get(designs_url(shop and shop["id"]))
             self.log("Chrome is open. Sign in to Junique there once; it remembers you. "
                      "Leave this Chrome open while uploading.")
         self.background("Opening Chrome", go)
@@ -914,9 +1129,34 @@ class App:
             if not todo:
                 self.log("Nothing fetched to upload. Press Fetch first.")
                 return
+            shops = L.load_shops()
             jq = Junique(self.chrome(), self.log, self.stop, delay)
             jq.busy = self.set_busy
+            full_here: set[str] = set()       # shops Junique itself showed as full
+
+            def pick_shop():
+                """The shop the next design goes to, with its page open."""
+                while True:
+                    led = L.load()
+                    s = L.current_shop(led, shops, full_here)
+                    if s is None:
+                        return None
+                    count = L.shop_counts(led, shops)[s["id"]]
+                    seen = jq.open_shop(s["id"])
+                    if seen and seen[1] and seen[0] >= seen[1]:
+                        self.log(f"  {s['name']} is full on Junique ({seen[0]} of {seen[1]}), though "
+                                 f"the tool counts {count}. Moving on to the next shop.")
+                        full_here.add(s["id"])
+                        continue
+                    if seen is None:
+                        self.log(f"  Could not read Junique's counter in {s['name']}; "
+                                 f"going by the tool's count ({count}).")
+                    elif seen[0] != count:
+                        self.log(f"  Note: Junique shows {seen[0]} designs in {s['name']}, the tool "
+                                 f"counts {count} (a draft left or a design made by hand).")
+                    return s
             done = failed = 0
+            why = None                         # set when the run stops by itself
             for n, d in enumerate(todo, 1):
                 if self.stop.is_set():
                     self.log("Stopped by you.")
@@ -925,20 +1165,29 @@ class App:
                 if self.stop.is_set():
                     self.log("Stopped by you.")
                     break
-                self.log(f"{n}/{len(todo)}  {d['title']}")
-                self.set_busy(f"design {n} of {len(todo)}: {d['title']}"
+                shop = pick_shop()
+                if shop is None:
+                    self.log("Every shop in shops.json is full. Add a shop on Junique and send "
+                             "Claude its link; nothing more was uploaded.")
+                    why = ("Every shop in shops.json is full, so nothing more was uploaded. "
+                           "Add a shop on Junique and send Claude its link.")
+                    break
+                self.log(f"{n}/{len(todo)}  {d['title']}  → {shop['name']}")
+                self.set_busy(f"design {n} of {len(todo)}: {d['title']} into {shop['name']}"
                               + ("" if auto else " (waits for your Publish)"))
                 jid = None
                 try:
-                    jid = jq.one(d, auto, wait_minutes=30)
-                    L.mark_uploaded(d["saved_poster_id"], jid)
+                    jid = jq.one(d, auto, wait_minutes=30, shop_id=shop["id"])
+                    L.mark_uploaded(d["saved_poster_id"], jid, shop=shop["id"])
                     done += 1
-                    self.log(f"  PUBLISHED (Junique design {jid})")
+                    self.log(f"  PUBLISHED (Junique design {jid}, {shop['name']})")
                 except Exception as e:         # noqa: BLE001 — recorded per design
                     if not self.alive():
                         # Chrome was closed: not the design's fault, so no failure is counted.
                         self.log("  Chrome was closed, so the upload stopped. This design is not "
                                  "counted as failed; press Upload again to carry on.")
+                        why = (f"Chrome closed during \"{d['title']}\", so the upload stopped. "
+                               "This design is not counted as failed; press Upload again to carry on.")
                         break
                     jid = jid or jq.design_id()
                     if self.stop.is_set():
@@ -962,9 +1211,15 @@ class App:
                     self.log("  The run stopped here so no more Junique slots are used. "
                              "Tell Claude what the log says before pressing Upload again.")
                     self.root.after(0, self.show_summary)
+                    why = (f"\"{d['title']}\" FAILED: {short(e)}"
+                           + (f"\nDraft {jid} is left on Junique." if jid else "")
+                           + "\nThe run stopped so no more Junique slots are used. "
+                             "Tell Claude what the log says before pressing Upload again.")
                     break
                 self.root.after(0, self.show_summary)
             self.log(f"Done: {done} published, {failed} failed.")
+            if why:
+                self.alert(f"{why}\n\nPublished before it stopped: {done} of {len(todo)}.")
         self.background("Uploading", go, stoppable=True)
 
 

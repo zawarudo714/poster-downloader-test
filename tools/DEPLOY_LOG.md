@@ -15,6 +15,7 @@ cost far more to read, answer a different question, and on a mounted working
 copy `git status` cannot refresh its index — it reports stale answers with
 no warning.
 
+- **2026-11-17 12:06** · `[178.105.34.144]` · `31c32595` · v302 · v302: keep turned-down worker pictures in data/rejected_originals instead of deleting them
 - **2026-11-17 11:33** · `[178.105.34.144]` · `1c387916` · v301 · v301: Usage pay table loads in 0.07 s instead of 21 s; panels report a slow answer
 - **2026-11-17 11:27** · `[178.105.34.144]` · `b153b9f9` · v300 · v300: Usage worker pay counts Pay and Paid by save month at each run's rate; To pay column
 - **2026-11-17 11:19** · `[178.105.34.144]` · `91e09695` · v299 · v299: server-bill pill starts with October paid, first shows 24 Nov
@@ -44,4 +45,3 @@ no warning.
 - **2026-10-28 23:43** · `[178.105.34.144]` · `ae58e24a` · v266 · deploy v266
 - **2026-10-26 12:28** · `[178.105.34.144]` · `a39cf543` · v265 · deploy v265
 - **2026-10-23 12:56** · `[178.105.34.144]` · `98e09ed3` · v264 · deploy v264
-- **2026-10-18 16:47** · `[178.105.34.144]` · `e415db4c` · v263 · deploy v263

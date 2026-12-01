@@ -1477,6 +1477,14 @@ delete it there by hand.
   Images, in dark and in light mode. The date text and the calendar icon
   should be easy to read.
 
+## 123. JUNIQUE: RE-UPLOADS AND THE NEXT SHOP — 2026-11-26 (on this laptop)
+
+- Upload the 5 fetched re-uploads with "Publish by itself" off. The top line
+  should read "Shop 1 100/100 · Shop 2 0/100" after the fifth.
+- The next upload should log "→ Shop 2". Watch it: the design should appear
+  in the Shop 2 tab on Junique, not Shop 1 (not yet proven; the empty-shop
+  "Create a new design" button is used there).
+
 ## NOT ON THIS LIST, ON PURPOSE
 
 **Re-importing the catalogue.** No longer needed at all — corrected

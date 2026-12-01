@@ -69,7 +69,7 @@ from ..parsing import IMAGE_EXT_RE, filename_for, folder_name_for, sanitize
 from ..templating import templates
 from ..rejected_originals import remove_picture_file
 from ..utils import (
-    count_live_posters_for_master, count_titles_worked_today,
+    count_live_posters_for_master, count_titles_worked_today, live_poster_counts,
     live_flag_title_ids, pictures_awaiting_your_look,
     count_user_saves_for_date, count_user_saves_for_week,
     saved_poster_folder, saved_poster_path, title_folder_for,
@@ -359,9 +359,33 @@ def _serialize_master(t: MasterTitle, db: Session) -> dict:
 
     If a worker-facing dict describes a title, it is built here.
     """
-    live = count_live_posters_for_master(db, t.id)
+    return _serialize_masters([t], db)[0]
+
+
+def _serialize_masters(titles, db: Session) -> list:
+    """
+    `_serialize_master` for a whole queue, with each lookup done once.
+
+    Done per title it was about 4 queries each: humphrey's 4,415-title queue
+    took 3.8 s on every 8-second refresh, and Peek worker sat loading
+    (MEASURED 2026-12-01). The project settings are the same for every title
+    of a project, and the picture counts and flags come in one grouped pass.
+    """
+    ids = [t.id for t in titles]
+    live_counts = live_poster_counts(db, ids)
+    flagged = live_flag_title_ids(db, [i for i in ids if live_counts.get(i)])
+    ui = {}
+    out = []
+    for t in titles:
+        if t.project_id not in ui:
+            ui[t.project_id] = _project_ui(db, t.project_id)
+        out.append(_serialized(t, ui[t.project_id], live_counts.get(t.id, 0), flagged))
+    return out
+
+
+def _serialized(t: MasterTitle, project_ui: dict, live: int, flagged: set) -> dict:
     return {
-        **_project_ui(db, t.project_id),
+        **project_ui,
         "id": t.id,
         "external_id": t.external_id,
         "title": t.title,
@@ -374,7 +398,7 @@ def _serialize_master(t: MasterTitle, db: Session) -> dict:
         # title with 0 saved kept the tag lit and the worker avoided the
         # title (owner, 2026-09-23). Any admin note still shows as its own
         # ADMIN NOTE pill and banner, so the reminder survives.
-        "needs_revision": bool(live) and t.id in live_flag_title_ids(db, [t.id]),
+        "needs_revision": bool(live) and t.id in flagged,
         "saved_count": live,
         "started": t.started_at is not None,
         "started_date": t.original_save_date.isoformat() if t.original_save_date else None,
@@ -506,7 +530,7 @@ def _safe_min_px(db: Session, project) -> int:
 def _state_payload(db: Session, user: User, project=None) -> dict:
     today = local_today()
     queue = _my_queue(db, user, project)
-    queue_dicts = [_serialize_master(t, db) for t in queue]
+    queue_dicts = _serialize_masters(queue, db)
 
     locked_id = user.locked_master_id
     locked = None

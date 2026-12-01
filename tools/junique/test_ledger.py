@@ -71,4 +71,54 @@ ok(real_ids(rows) == {5}, "a 'fetch again' pick is no longer skipped")
 ok(real_wanted() and not set(real_wanted()) & real_ids(),
    f"the real CSV: the 4 refused picks are wanted and not skipped ({real_wanted()})")
 
+for spid in (25, 13, 35, 85, 148):
+    ok(spid in real_wanted(), f"the real CSV: deactivated hand upload {spid} is marked 'fetch again'")
+
+# "Fetch re-uploads only" (2026-11-26): exactly the re-uploads, even while
+# the queue holds unfinished designs; one already uploaded and one not ready
+# are left out, and the not-ready one is named.
+L.mark_uploaded(60, "j60", ledger_path=led_path)
+led = L.load(led_path)
+waiting_before = [k for k, d in led["designs"].items() if d["status"] in L.WAITING]
+ok(waiting_before, "positive control: the queue holds unfinished designs")
+queue_first, _ = L.pick(led, ready, 5, manual)
+queue_first = [s for s in queue_first if str(s) in waiting_before]
+ids = L.redo_list(led, [90, 60, 95, 999])
+ok(ids == [90, 95, 999], f"an already uploaded re-upload is not fetched again ({ids})")
+lines = []
+L.fetch(len(ids), folder, ready=ready, root=root, ledger_path=led_path, emit=lines.append, only=ids)
+led = L.load(led_path)
+ok(led["batch"] == [90, 95], f"only the re-uploads are in the batch, none of the queue ({led['batch']})")
+ok(any("999" in s for s in lines), "a re-upload with no ready file is named")
+run(5)
+after = L.load(led_path)["batch"]
+ok(queue_first and after[:len(queue_first)] == queue_first,
+   f"the next plain fetch still takes the queue's unfinished designs first ({queue_first} -> {after})")
+
+# Shops (2026-11-26): fill shop A to its cap, then B. Old uploads with no
+# shop belong to the first shop; by_hand designs count too.
+shops = [{"name": "A", "id": "a", "cap": 4, "by_hand": 1}, {"name": "B", "id": "b", "cap": 2}]
+sl = {"designs": {"1": {"status": "uploaded"}, "2": {"status": "uploaded"},
+                  "3": {"status": "fetched"}, "4": {"status": "failed"}}}
+ok(L.shop_counts(sl, shops) == {"a": 3, "b": 0}, f"old uploads and by-hand count in shop A ({L.shop_counts(sl, shops)})")
+ok(L.current_shop(sl, shops)["id"] == "a", "shop A still has room at 3 of 4")
+sl["designs"]["3"] = {"status": "uploaded", "shop": "a"}
+ok(L.current_shop(sl, shops)["id"] == "b", "at 4 of 4 the next design goes to shop B")
+ok(L.current_shop({"designs": {}}, shops, skip={"a"})["id"] == "b", "a shop Junique shows as full is skipped")
+sl["designs"].update({"5": {"status": "uploaded", "shop": "b"}, "6": {"status": "uploaded", "shop": "b"}})
+ok(L.current_shop(sl, shops) is None, "when every shop is full there is no shop")
+L.mark_uploaded(95, "j95", ledger_path=led_path, shop="b")
+ok(L.load(led_path)["designs"]["95"]["shop"] == "b", "an upload records its shop")
+ok(L.shops_line(sl, shops) == "A 4/4 · B 2/2", L.shops_line(sl, shops))
+
+# The real shops.json and the real ledger: Shop 1 holds 94 tool uploads + 1 by hand
+# (Junique showed 95 on 2026-11-26); the 5 re-uploads take it to 100, then Shop 2.
+real_shops = L.load_shops()
+ok(len(real_shops) >= 2 and all(len(s["id"]) == 36 for s in real_shops), "the real shops.json reads")
+if L.LEDGER.exists():
+    real = L.load()
+    c = L.shop_counts(real, real_shops)[real_shops[0]["id"]]
+    left = real_shops[0]["cap"] - c
+    print(f"     (real ledger: {L.shops_line(real, real_shops)}; {left} until Shop 1 is full)")
+
 print("ALL PASS")

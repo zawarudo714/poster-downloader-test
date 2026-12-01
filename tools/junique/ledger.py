@@ -127,9 +127,20 @@ def safe_name(title: str) -> str:
     return re.sub(r'[<>:"/\\|?*]', "", title).strip().rstrip(".") or "design"
 
 
+def redo_list(led: dict, wanted: list[int]) -> list[int]:
+    """The owner's "fetch again" picks not yet uploaded by the tool: the
+    re-upload button fetches exactly these and nothing else (2026-11-26:
+    five hand uploads Junique's quality check deactivated; the owner deletes
+    the old designs himself and wants only these five fetched)."""
+    return [s for s in wanted if led["designs"].get(str(s), {}).get("status") != "uploaded"]
+
+
 def fetch(n: int, folder: Path = DEFAULT_FOLDER, *, ready: list[dict] | None = None,
-          root: Path = STORAGE_ROOT, ledger_path: Path = LEDGER, emit=print) -> dict:
-    """Copy the next `n` print files into `folder` and record them."""
+          root: Path = STORAGE_ROOT, ledger_path: Path = LEDGER, emit=print,
+          only: list[int] | None = None) -> dict:
+    """Copy the next `n` print files into `folder` and record them.
+    With `only`, take just those designs (in that order), whatever the queue
+    holds; the next plain fetch still takes the queue as before."""
     if not root.exists():
         raise RuntimeError("The Storage Box (S:) is not connected. Open S: in File Explorer, "
                            "type the Storage Box password, then fetch again.")
@@ -138,7 +149,16 @@ def fetch(n: int, folder: Path = DEFAULT_FOLDER, *, ready: list[dict] | None = N
         emit("Asking the server which designs are ready (about 10 seconds)…")
         ready = server_list()
     by_id = {d["saved_poster_id"]: d for d in ready}
-    chosen, notes = pick(led, ready, n, manual_ids(), manual_wanted())
+    if only is not None:
+        chosen, notes = [], []
+        for spid in only:
+            if spid in by_id:
+                chosen.append(spid)
+            else:
+                notes.append(f"{spid}: not ready on the server now (no grain-made file yet), left out")
+        chosen = chosen[:max(0, n)]
+    else:
+        chosen, notes = pick(led, ready, n, manual_ids(), manual_wanted())
     for note in notes:
         emit(note)
 
@@ -209,11 +229,56 @@ def batch_todo(led: dict) -> list[dict]:
             if led["designs"][str(s)]["status"] != "uploaded"]
 
 
-def mark_uploaded(spid: int, junique_id: str, ledger_path: Path = LEDGER) -> None:
+def mark_uploaded(spid: int, junique_id: str, ledger_path: Path = LEDGER,
+                  shop: str | None = None) -> None:
     led = load(ledger_path)
     d = led["designs"][str(spid)]
     d.update(status="uploaded", uploaded_at=now(), junique_design_id=junique_id, error="")
+    if shop:
+        d["shop"] = shop
     save(led, ledger_path)
+
+
+# ── shops (2026-11-26) ──────────────────────────────────────────────────────
+# The owner fills one Junique shop to its cap, then the next (shops.json, in
+# order). A design uploaded before shops existed has no "shop" and belongs to
+# the first shop, where all of those went.
+SHOPS = HERE / "shops.json"
+
+
+def load_shops(path: Path = SHOPS) -> list[dict]:
+    shops = json.loads(path.read_text(encoding="utf-8"))["shops"]
+    ids = [s["id"] for s in shops]
+    if not shops or len(set(ids)) != len(ids):
+        raise RuntimeError(f"{path.name}: the shop list is empty or names a shop twice")
+    return shops
+
+
+def shop_counts(led: dict, shops: list[dict]) -> dict[str, int]:
+    """Designs in each shop: the tool's uploads there plus its by_hand ones."""
+    counts = {s["id"]: int(s.get("by_hand", 0)) for s in shops}
+    for d in led["designs"].values():
+        if d["status"] != "uploaded":
+            continue
+        shop = d.get("shop") or shops[0]["id"]
+        if shop in counts:
+            counts[shop] += 1
+    return counts
+
+
+def current_shop(led: dict, shops: list[dict], skip: set[str] = frozenset()) -> dict | None:
+    """The first shop with room, or None when every shop is full. `skip`:
+    shops Junique itself showed as full in this run."""
+    counts = shop_counts(led, shops)
+    for s in shops:
+        if s["id"] not in skip and counts[s["id"]] < int(s.get("cap", 100)):
+            return s
+    return None
+
+
+def shops_line(led: dict, shops: list[dict]) -> str:
+    counts = shop_counts(led, shops)
+    return " · ".join(f"{s['name']} {counts[s['id']]}/{s.get('cap', 100)}" for s in shops)
 
 
 def mark_failed(spid: int, error: str, junique_id: str | None = None,

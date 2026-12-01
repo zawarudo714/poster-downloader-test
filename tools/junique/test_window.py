@@ -30,6 +30,9 @@ root = tk.Tk()
 root.geometry("+-4000+-4000")
 app = J.App(root)
 root.geometry("+-4000+-4000")
+app.alert_at = "+-4000+-4000"          # the alert box too, and it stays silent
+beeps = []
+J.beep = lambda: beeps.append(1)
 pump = time.sleep                      # the window runs in mainloop, as in real use
 result = []
 
@@ -40,8 +43,8 @@ def steps():
     L.fetch = lambda n, emit=print: (emit("Asking the server…"), release.wait(10))
     root.after(0, app.fetch)
     pump(0.6)
-    states = [b.cget("state") for b in (app.b_fetch, app.b_chrome, app.b_upload)]
-    ok(states == ["disabled"] * 3, f"buttons are greyed out while fetching ({states})")
+    states = [b.cget("state") for b in (app.b_fetch, app.b_redo, app.b_chrome, app.b_upload)]
+    ok(states == ["disabled"] * 4, f"buttons are greyed out while fetching ({states})")
     ok("Fetching" in app.busy.cget("text") and "Asking the server" in app.busy.cget("text"),
        f"the busy line says what runs ({app.busy.cget('text')!r})")
     root.after(0, app.fetch)                                    # a second click does nothing
@@ -67,12 +70,17 @@ def steps():
     d2.quit()
 
     # 3. A failed design stops the run: every new design uses a Junique slot.
-    calls, failed = [], []
+    calls, failed, into = [], [], []
+    shops = L.load_shops()
     class FailingJunique:
         def __init__(self, *a):
             self.d, self.busy = Fake(), None
-        def one(self, d, auto, wait_minutes):
+        def open_shop(self, shop_id):
+            # Junique shows the first shop full: the design must go to the next one.
+            return (100, 100) if shop_id == shops[0]["id"] else (0, None)
+        def one(self, d, auto, wait_minutes, shop_id=None):
             calls.append(d["saved_poster_id"])
+            into.append(shop_id)
             raise J.StepError("no on/off switch for the product")
         def design_id(self):
             return "999"
@@ -88,9 +96,37 @@ def steps():
     pump(1.5)
     J.Junique, app.chrome, app.alive, L.batch_todo, L.load, L.mark_failed = real
     ok(calls == [1], f"the run stops after the first failed design ({calls})")
+    ok(into == [shops[1]["id"]], f"a shop Junique shows as full is passed over for the next ({into})")
+    ok("is full on Junique" in app.out.get("1.0", "end"), "the log says the first shop is full")
     ok(len(cpu_reads) == 1, f"the run read the processor before the design ({len(cpu_reads)} reads)")
     ok(failed == [(1, "999")], f"the failure and its draft are recorded ({failed})")
     ok("no more Junique slots are used" in app.out.get("1.0", "end"), "the log says why it stopped")
+
+    # 3b. A run that stops by itself takes over the screen (the owner,
+    # 2026-12-01: in a run of 20+ designs a failure must not go unnoticed);
+    # a Stop pressed by the owner does not.
+    pops = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)]
+    ok(len(app.alerts) == 1 and "T1" in app.alerts[0] and "FAILED" in app.alerts[0]
+       and "no on/off switch" in app.alerts[0], f"the failure raises an alert naming the design ({app.alerts})")
+    ok(len(pops) == 1 and pops[0].attributes("-topmost") and beeps,
+       f"the alert box sits on top of every window and beeps ({len(pops)} box(es), {len(beeps)} beep(s))")
+    pops[0].destroy()
+    pump(2.5)
+    n = len(beeps)
+    pump(2.5)
+    ok(len(beeps) == n, "OK closes the box and the beeping stops")
+    class StoppedJunique(FailingJunique):
+        def one(self, d, auto, wait_minutes, shop_id=None):
+            app.stop.set()
+            raise J.StepError("stopped by you")
+    J.Junique, app.chrome, app.alive = StoppedJunique, (lambda: Fake()), (lambda: True)
+    L.load = lambda: {"designs": {}, "batch": []}
+    L.batch_todo = lambda led: [{"saved_poster_id": i, "title": f"T{i}"} for i in (1, 2, 3)]
+    root.after(0, app.upload)
+    pump(1.5)
+    J.Junique, app.chrome, app.alive, L.batch_todo, L.load, L.mark_failed = real
+    ok(len(app.alerts) == 1 and "Stopped by you" in app.out.get("1.0", "end"),
+       f"a Stop pressed by the owner raises no alert ({len(app.alerts)} alerts)")
 
     # 4. The tool waits a little for the picture, and goes on if it is slow.
     class Page:
@@ -126,9 +162,18 @@ def steps():
     got = {n: J.wanted(n) for n in ("Baby Bib", "Baby T-Shirt", "Short-Sleeve Baby Romper", "Sticker Sheet")}
     ok(got == {"Baby Bib": False, "Baby T-Shirt": True, "Short-Sleeve Baby Romper": True,
                "Sticker Sheet": False}, f"the on/off list ({got})")
+    # The owner, 2026-12-01: these three stay off; their neighbours keep their state.
+    got = {n: J.wanted(n) for n in ("Shower Curtain", "Fleece Blanket (1:1)", "Beach towel (5:4)",
+                                    "Tea Towel", "Cushion (1:1)", "Fleece Blanket (4:3)")}
+    ok(got == {"Shower Curtain": False, "Fleece Blanket (1:1)": False, "Beach towel (5:4)": False,
+               "Tea Towel": True, "Cushion (1:1)": True, "Fleece Blanket (4:3)": False},
+       f"Shower Curtain, Fleece Blanket (1:1) and Beach towel (5:4) stay off ({got})")
 
     # 5b. Only a poster pushed above the edge is dragged; frames and product
     # photos are not (the four previews measured on draft 705231, 2026-11-05).
+    # Shower Curtain is off since 2026-12-01, but its preview stays here as
+    # measured page data: the drag rule reads only the preview, so it still
+    # covers any product that is on and opens with the poster pushed up.
     layouts = {"Shower Curtain": (375, 417, [[0, -146, 375, 563], [-8, -8, 391, 433]], 1),
                "Notebook": (276.05, 382.82, [[0, -2, 276, 414], [-24, -14, 314, 412]], 0),
                "T-Shirt": (141.8, 189.1, [[8, 0, 126, 189], [-101, -90, 344, 412]], 0),
@@ -184,6 +229,47 @@ def steps():
         return d3.execute_script("return [!!document.getElementById('pop'), window.changes]")
     ok(box(False) == [False, 0], "a new pick closes the box by itself")
     ok(box(True) == [False, 1], "an already chosen artboard: 'Change' closes the box")
+
+    # 5e0. The Rename box's button is now "Apply", not "Save" (Mount Rushmore,
+    # draft 733235, 2026-11-26). Since 2026-12-01 Apply only closes the box and
+    # the name is kept by "Save changes" (PUT /designs/<id>); the tool's first
+    # Apply left the box open (Mount Rushmore, draft 740228, both MEASURED).
+    # The page's PUT is faked: window.saved stands for Junique's 200.
+    class PageNet:
+        def mark(self): return 0
+        def since(self, m):
+            return ([("PUT", "https://www.juniqe.com/creator-admin-backend/api/v1/designs/7", 200)]
+                    if d3.execute_script("return window.saved") else [])
+    real_net, jq3.net = jq3.net, PageNet()
+    def rename_page(button, saves_itself=False, ignore_first=False, save_changes=True):
+        apply = ("if (window.applies++ < %d) return;" % (1 if ignore_first else 0)
+                 + "document.getElementById('t').textContent=document.querySelector('input').value;"
+                 + "document.getElementById('b').style.display='none';"
+                 + ("window.saved=1;" if saves_itself else "document.getElementById('sc').disabled=false;"))
+        return ("data:text/html,<script>window.applies=0;window.saved=0;</script>"
+                + ("<button data-cy='save-changes' id='sc' disabled "
+                   "onclick=\"window.saved=1;this.disabled=true\">Save changes</button>" if save_changes else "")
+                + "<div id='t'>Design title</div><button aria-label='Rename' "
+                "onclick=\"document.getElementById('b').style.display='block'\">e</button>"
+                "<div id='b' style='display:none'><input placeholder='Name'>"
+                "<button onclick=\"" + apply + "\">" + button + "</button></div>"
+                "<input type='checkbox' id='v2-termsAndConditions'>")
+    cases = (("Apply, then Save changes (2026-12-01)", rename_page("Apply"), True),
+             ("the first Apply ignored (draft 740228)", rename_page("Apply", ignore_first=True), True),
+             ("the old Save that saves by itself", rename_page("Save", saves_itself=True), True),
+             ("a box with 'Done'", rename_page("Done"), False),
+             ("Apply with no Save changes and no save", rename_page("Apply", save_changes=False), False))
+    for what, page, want in cases:
+        d3.get(page)
+        try:
+            jq3.details("Mount Rushmore, South Dakota", first=2, close_wait=1, save_wait=1); msg = ""
+        except J.StepError as e:
+            msg = str(e)
+        saved = d3.execute_script("return window.saved") == 1
+        shown = d3.find_element("id", "t").text
+        ok((msg == "" and saved and shown == "Mount Rushmore, South Dakota") == want,
+           f"rename: {what} is {'saved' if want else 'refused'} ({msg or shown})")
+    jq3.net = real_net
 
     # 5e. A save that kept nothing is named as such, not as a missing Rename button.
     d3.get("data:text/html,<h2>Design</h2><div>Start with your design</div>")
@@ -272,6 +358,33 @@ def steps():
     jq9.click_text = lambda *a: None
     jq9.save_and_exit(settle=0, every=5)
     ok(sp.clicks == 1, f"'Save anyway' is clicked once while Junique saves ({sp.clicks} clicks)")
+
+    # 5f3. "Resolution is too low for some products": Continue is clicked once
+    # and the products Junique switches off are logged (Mount Rushmore, draft
+    # 733235, 2026-11-26: the run sat on this box). The box text is Junique's
+    # page data; those three products are off since 2026-12-01, but the box
+    # can still name any product that is on.
+    class LowBox:
+        text = ("Resolution is too low for some products\nYou can continue and we will automatically "
+                "disable the following products for you, to ensure high printing quality for our "
+                "customers.\nShower Curtain\nFleece Blanket (1:1)\nBeach towel (5:4)\nCancel\nContinue")
+        def is_displayed(self): return True
+        def find_elements(self, by, xp): return [Btn()] if "Continue" in xp else []
+    class LowResPage:
+        def __init__(self): self.clicked_at = None
+        current_url = property(lambda s: "https://www.juniqe.com/creator-suite/designs/4"
+                               if s.clicked_at and time.time() - s.clicked_at > 1 else "https://x/editor")
+        def find_elements(self, by, xp):
+            return [LowBox()] if J.LOW_RES in xp and not self.clicked_at else []
+        def execute_script(self, js, el): self.clicked_at = self.clicked_at or time.time()
+    lines5 = []
+    lp = LowResPage()
+    jq10 = J.Junique(lp, lines5.append, threading.Event(), 0.01)
+    jq10.click_text = lambda *a: None
+    jq10.save_and_exit(settle=0, every=3)
+    ok(lp.clicked_at is not None, "the low-resolution box's Continue is clicked and the save goes on")
+    ok(any("Shower Curtain, Fleece Blanket (1:1), Beach towel (5:4)" in s for s in lines5),
+       f"the products Junique switches off are logged ({[s for s in lines5 if 'resolution' in s]})")
     class FakeNet:
         def mark(self): return 0
         def since(self, m): return [("PUT", "https://www.juniqe.com/x/shop-proxy/collage-designer-design/3?safe=false", 200),
@@ -362,7 +475,7 @@ def steps():
     published = []
     class Steps(J.Junique):
         def __init__(self): self.log, self.busy, self.stop = (lambda t: None), (lambda t: None), threading.Event()
-        def new_design(self): pass
+        def new_design(self, shop_id=None, reload=True): pass
         def design_id(self): return "777"
         def upload(self, path): pass
         def products(self): raise J.StepError("Poster: no artboard, and no '+' beside 'Front' to add one")
@@ -387,7 +500,7 @@ def steps():
         def __init__(self):
             self.log, self.busy, self.stop = calls.append, (lambda t: None), threading.Event()
             self.last_save = "1 save request(s), answered 202"
-        def new_design(self): calls.append("new")
+        def new_design(self, shop_id=None, reload=True): calls.append("new")
         def design_id(self): return "888"
         def upload(self, path): calls.append("upload")
         def products(self): calls.append("products")

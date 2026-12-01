@@ -250,6 +250,24 @@ def count_live_posters_for_master(db, master_title_id: int) -> int:
     )
 
 
+def live_poster_counts(db, master_title_ids) -> dict:
+    """`count_live_posters_for_master` for many titles at once: {id: count},
+    titles with none left out. Asked 500 ids at a time to stay under
+    SQLite's variable limit."""
+    from sqlalchemy import func
+    from .models import SavedPoster
+    ids = [i for i in (master_title_ids or []) if i is not None]
+    out = {}
+    for n in range(0, len(ids), 500):
+        rows = (db.query(SavedPoster.master_title_id, func.count(SavedPoster.id))
+                  .filter(SavedPoster.master_title_id.in_(ids[n:n + 500]),
+                          SavedPoster.deleted_at.is_(None))
+                  .group_by(SavedPoster.master_title_id)
+                  .all())
+        out.update({mid: c for mid, c in rows})
+    return out
+
+
 def live_flag_title_ids(db, master_title_ids) -> set:
     """
     THE one definition of "this title is flagged": an open or awaiting
@@ -266,12 +284,12 @@ def live_flag_title_ids(db, master_title_ids) -> set:
     """
     from .models import SavedPoster
     ids = [i for i in (master_title_ids or []) if i is not None]
-    if not ids:
-        return set()
-    rows = (_live_flag_query(db)
-              .filter(SavedPoster.master_title_id.in_(ids))
-              .all())
-    return {r[0] for r in rows}
+    found = set()
+    for n in range(0, len(ids), 500):        # SQLite's variable limit
+        found.update(r[0] for r in (_live_flag_query(db)
+                                    .filter(SavedPoster.master_title_id.in_(ids[n:n + 500]))
+                                    .all()))
+    return found
 
 
 def pictures_awaiting_your_look(db, title_id) -> list:

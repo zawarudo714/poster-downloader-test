@@ -1,0 +1,7 @@
+{
+ "_about": "The owner's Junique shops, in the order they fill (2026-11-26). id = the active-shop-id in the shop's designs-page link. by_hand = designs in that shop the tool did not upload (Shop 1: Taj Mahal, uploaded by hand 2026-11-05). To add a shop, add a line with its id; the tool moves on to it when the shops above are full.",
+ "shops": [
+  {"name": "Shop 1", "id": "b954d88a-2deb-4469-882b-725ef15cc42a", "cap": 100, "by_hand": 1},
+  {"name": "Shop 2", "id": "5e09e783-a67f-4528-a8be-d8a2af61837a", "cap": 100, "by_hand": 0}
+ ]
+}

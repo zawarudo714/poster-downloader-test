@@ -2215,6 +2215,17 @@
         </tbody></table>`;
     }
 
+    if (f.key === 'slow_pages') {
+      return `<table class="data-table">
+        <thead><tr><th>PAGE</th><th>SLOWEST</th><th>AVERAGE WHEN SLOW</th><th>TIMES SLOW</th></tr></thead>
+        <tbody>${f.items.map((i) => `
+          <tr><td class="mono">${esc(i.path)}</td>
+              <td class="mono">${esc(String(i.worst_s))} s</td>
+              <td class="mono">${esc(String(i.avg_s))} s</td>
+              <td class="mono">${esc(String(i.hits))}</td></tr>`).join('')}
+        </tbody></table>`;
+    }
+
     if (f.key === 'generation_stopped') {
       const i = f.items[0] || {};
       return `<p class="mono">${i.alive ? 'running but idle' : 'not running'}`

@@ -56,8 +56,35 @@ from collections import deque
 _TIMINGS: deque = deque(maxlen=500)
 
 
+# Slow answers since the restart, one entry per page. The ring above holds
+# only a few minutes of worker polls, so a slow page seen at night was gone
+# by morning; this keeps it until the next restart for Needs Attention.
+SLOW_RECORD_MS = 2000
+_SLOW: dict = {}
+
+
 def _record_timing(path: str, ms: float) -> None:
     _TIMINGS.append((_time_mod.time(), path, round(ms, 1)))
+    if ms >= SLOW_RECORD_MS and len(_SLOW) < 200:
+        b = _SLOW.setdefault(path, {"path": path, "hits": 0, "worst_ms": 0.0, "total_ms": 0.0})
+    elif path in _SLOW:
+        b = _SLOW[path]
+    else:
+        return
+    if ms >= SLOW_RECORD_MS:
+        b["hits"] += 1
+        b["total_ms"] += ms
+        b["worst_ms"] = max(b["worst_ms"], round(ms, 1))
+        b["last_ts"] = _time_mod.time()
+
+
+def slow_since_restart() -> list[dict]:
+    """Every page that took SLOW_RECORD_MS or more since the restart, worst first."""
+    out = []
+    for b in sorted(_SLOW.values(), key=lambda b: -b["worst_ms"]):
+        out.append({"path": b["path"], "hits": b["hits"], "worst_ms": b["worst_ms"],
+                    "avg_ms": round(b["total_ms"] / b["hits"], 1), "last_ts": b["last_ts"]})
+    return out
 
 
 def slowest_pages(limit: int = 15) -> list[dict]:

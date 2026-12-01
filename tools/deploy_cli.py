@@ -103,6 +103,28 @@ def main():
 
     emit(f"Live: v{live} at {sha[:8]} — matches what was pushed.")
     record_deploy(HOST, sha, version, message, emit)
+    speed_sweep()
+
+
+def speed_sweep():
+    """
+    Time every page on a copy of the live data, after every deploy.
+
+    Pages slow down as the data grows, which tests on tiny databases never
+    see: Peek worker took 3.5 s and Review 2.65 s before anyone noticed
+    (2026-12-01). Reported, never a failure: the deploy is already live, and
+    the session that deployed must say what was slow.
+    """
+    code, out = run(SSH + ["cd /opt/poster && docker compose exec -T web "
+                           "python tools/speed_sweep.py"], timeout=900)
+    slow = [l for l in out.splitlines() if l.startswith("SPEED_SLOW")]
+    if code != 0 or not any(l.startswith("SPEED_SUMMARY") for l in out.splitlines()):
+        emit("SPEED: the sweep did not finish, so page speed is NOT checked.", "err")
+    elif slow:
+        emit(f"SPEED: {len(slow)} page(s) took a second or more on the live data. "
+             "Fix them or say why not:", "err")
+        for line in slow:
+            emit("  " + line, "err")
 
 
 if __name__ == "__main__":

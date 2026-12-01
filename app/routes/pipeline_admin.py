@@ -2748,6 +2748,20 @@ def serve_style_image(
 # either applies to whatever this project's processor is, or it is skipped by
 # asking the project what it does. Project three inherits this for free.
 
+SLOW_PAGE_MS = 2000
+# Slow on purpose, and only when pressed: Diagnostics walks the whole disk.
+SLOW_PAGE_EXEMPT = ("/admin/api/diagnostics",)
+
+
+def slow_pages_now(threshold_ms: int = SLOW_PAGE_MS) -> list:
+    """Pages whose answer reached the threshold since the restart (main._SLOW)."""
+    from ..main import slow_since_restart
+    return [{"kind": "page", "path": p["path"], "worst_s": round(p["worst_ms"] / 1000, 1),
+             "avg_s": round(p["avg_ms"] / 1000, 1), "hits": p["hits"]}
+            for p in slow_since_restart()
+            if p["worst_ms"] >= threshold_ms and p["path"] not in SLOW_PAGE_EXEMPT]
+
+
 def _attention_finding(key, label, why, action, severity="warn", items=None, note=""):
     return {
         "key": key, "label": label, "why": why, "action": action,
@@ -3288,6 +3302,25 @@ def api_attention(
             severity="info", items=short[:limit],
             note=(f"Showing {min(len(short), limit)} of {len(short)}."
                   if len(short) > limit else ""),
+        ))
+
+    # ── Pages that answered slowly in real use ──────────────────────────
+    # Peek worker sat loading for 3.5 s a refresh before anyone said so
+    # (2026-12-01): pages slow down as the data grows, and nothing told the
+    # owner until it felt broken. The server already times every answer
+    # (the slow-page ring in main.py); this puts the slow ones in front of
+    # him instead of on a panel nobody opens.
+    slow = slow_pages_now()
+    if slow:
+        findings.append(_attention_finding(
+            "slow_pages",
+            f"{len(slow)} page(s) took more than {SLOW_PAGE_MS // 1000} seconds",
+            "The server itself took this long to answer, so it is not your "
+            "internet. Usually a page does one lookup per row and the data has "
+            "grown. The list is since the last restart.",
+            "Tell Claude which pages are listed. They can be made fast without "
+            "changing what they show.",
+            severity="warn", items=slow,
         ))
 
     return JSONResponse({

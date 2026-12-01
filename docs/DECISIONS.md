@@ -5,6 +5,12 @@ A replaced decision stays here, marked SUPERSEDED, never deleted.
 Older decisions are tagged `DECIDED <date>` where they apply (in the docs and
 in `AUDIT.md`); search for `DECIDED` to find them.
 
+- 2026-12-01 · Slow pages are caught two ways: Needs Attention lists any page
+  that took 2 s or more since the restart, and every deploy times every page on
+  a copy of the live data and prints the ones at 1 s or more · Peek worker
+  (3.5 s) and Review (2.65 s) were slow for weeks and only the owner noticed;
+  test databases are too small to show it · `tools/speed_sweep.py`,
+  `main._SLOW`, `tools/test_slow_pages.py` (v305)
 - 2026-12-01 · When a Junique upload run stops by itself (a failed design, Chrome
   closed, every shop full, an unexpected error), the uploader shows a red box on
   top of every window and beeps every 2 s until OK (10 minutes at most). Stop

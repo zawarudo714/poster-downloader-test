@@ -1103,6 +1103,9 @@
     }
 
     titlesState.rows = data.items;
+    // How many re-edits are open, on the STAGE choice that lists them (v306).
+    const reOpt = q('[data-titles-status] option[value="reedit"]');
+    if (reOpt) reOpt.textContent = `Re-edits of live ${PD.nouns} (${data.reedit_total || 0})`;
     titlesState.pages = data.pages;
     titlesState.total = data.total;
     titlesState.lastIndex = null;
@@ -1171,6 +1174,31 @@
     }
 
     const errors = t.posters.filter((p) => p.error);
+    // RE-EDIT A LIVE POSTER (v306). A live poster gets a RE-EDIT button;
+    // one being re-edited gets a line saying where it stands, and once its
+    // new picture is approved, DOWNLOAD and REPLACED ON FAA.
+    const many = t.posters.length > 1;
+    const letter = (k) => (many ? ' ' + String.fromCharCode(65 + k) : '');
+    const reeditBtns = t.posters.map((p, k) => (p.live && !p.reedit)
+      ? ` <button type="button" class="btn btn-ghost btn-tiny" data-action="reedit-start"
+            data-poster="${p.id}" title="Take this live ${PD.noun} back to Approve Artwork (RE-EDITS door) to repaint or redo it. Nothing is uploaded: you download the new picture and replace it on FineArtAmerica yourself.">RE-EDIT${letter(k)}</button>`
+      : '').join('');
+    const REEDIT_WORDS = {
+      to_redo: 'waiting for you on Approve Artwork → RE-EDITS: repaint or redo it there',
+      painting: 'being painted (live, not in a batch)',
+      to_review: 'new picture waiting for you on Approve Artwork → RE-EDITS',
+      ready: 'new picture approved: download it, replace it on FineArtAmerica, then tick',
+    };
+    const reeditRows = t.posters.map((p, k) => p.reedit ? `
+        <tr class="pipe-subrow">
+          <td></td>
+          <td colspan="5" class="mono">
+            ↳ RE-EDIT${letter(k)} — ${esc(REEDIT_WORDS[p.reedit] || p.reedit)}
+            ${p.reedit === 'to_redo' ? `<button type="button" class="btn btn-ghost btn-tiny" data-action="reedit-cancel" data-poster="${p.id}">CANCEL RE-EDIT</button>` : ''}
+            ${p.reedit === 'ready' ? `<a class="btn btn-accent btn-tiny" href="${withProject(`${API}/reedit/download/${p.id}`)}" download>DOWNLOAD</a>
+              <button type="button" class="btn btn-accent btn-tiny" data-action="reedit-replaced" data-poster="${p.id}">REPLACED ON FAA</button>` : ''}
+          </td>
+        </tr>` : '').join('');
 
     return `
       <tr data-id="${t.id}" data-idx="${i}"
@@ -1178,7 +1206,7 @@
         <td class="col-cb"><input type="checkbox" ${titlesState.selected.has(t.id) ? 'checked' : ''}
               ${t.actionable ? '' : 'disabled'}></td>
         <td class="mono">${t.external_id == null ? '—' : t.external_id}</td>
-        <td>${esc(t.title)}${t.year ? ` <span class="muted">(${esc(t.year)})</span>` : ''} ${hint}</td>
+        <td>${esc(t.title)}${t.year ? ` <span class="muted">(${esc(t.year)})</span>` : ''} ${hint}${reeditBtns}</td>
         <td class="mono">${esc(t.save_date || '—')}</td>
         <td>${stage}</td>
         <td class="mono">${t.poster_count}${t.uploaded_count ? ` · ${t.uploaded_count} up` : ''}</td>
@@ -1189,10 +1217,12 @@
           <td colspan="5" class="muted mono">
             ↳ ${esc(p.filename)} — image #${p.id} — ${esc(p.error)} (${p.attempts} attempts)
           </td>
-        </tr>`).join('')}`;
+        </tr>`).join('')}${reeditRows}`;
   }
 
   function onTitleRowClick(ev) {
+    // The RE-EDIT buttons on a row are not a click on the row.
+    if (ev.target.closest('button, a')) return;
     const tr = ev.target.closest('tr[data-id]');
     if (!tr) return;
     const idx = parseInt(tr.dataset.idx, 10);
@@ -1221,7 +1251,7 @@
 
     body.addEventListener('mousedown', (ev) => {
       const tr = ev.target.closest('tr[data-id]');
-      if (!tr || ev.target.tagName === 'INPUT') return;
+      if (!tr || ev.target.tagName === 'INPUT' || ev.target.closest('button, a')) return;
       const row = titlesState.rows[parseInt(tr.dataset.idx, 10)];
       if (!row || row.actionable === false) return;
       dragging = true;
@@ -2545,6 +2575,8 @@
   //  EVENT WIRING
   // ═══════════════════════════════════════════════════════════════════════
 
+  const NL2 = String.fromCharCode(10, 10);   // two line breaks in a confirm box
+
   root.addEventListener('click', async (ev) => {
     const btn = ev.target.closest('[data-action]');
     if (!btn) return;
@@ -2656,6 +2688,39 @@
       }
 
       case 'titles-load': loadTitles(); break;
+      case 'reedit-start': {
+        if (!confirm(`Re-edit this live ${PD.noun}?` + NL2 + 'It goes to Approve Artwork, in the RE-EDITS door. '
+            + 'A repaint is painted straight away, not in a batch. When you approve the new '
+            + 'picture nothing is uploaded: you download it here and replace it on '
+            + 'FineArtAmerica yourself. The old file stays on the Storage Box until you '
+            + 'tick REPLACED ON FAA.')) return;
+        try {
+          await postJSON(withProject(`${API}/reedit/start`), { poster_id: Number(btn.dataset.poster) });
+          toast('Sent to Approve Artwork → RE-EDITS.');
+          loadTitles(false);
+        } catch (e) { alert(e.message); }
+        break;
+      }
+      case 'reedit-cancel': {
+        if (!confirm(`Cancel this re-edit? The ${PD.noun} stays live as it is.`)) return;
+        try {
+          await postJSON(withProject(`${API}/reedit/cancel`), { poster_id: Number(btn.dataset.poster) });
+          toast('Re-edit cancelled.');
+          loadTitles(false);
+        } catch (e) { alert(e.message); }
+        break;
+      }
+      case 'reedit-replaced': {
+        if (!confirm('Have you replaced the picture on FineArtAmerica with the new one?' + NL2
+            + 'The OLD file is then deleted from the Storage Box, and the listing '
+            + 'record moves to the new picture. This cannot be undone.')) return;
+        try {
+          const d = await postJSON(withProject(`${API}/reedit/replaced`), { poster_id: Number(btn.dataset.poster) });
+          toast(`Done. ${d.files_removed} old file(s) deleted from the Storage Box.`);
+          loadTitles(false);
+        } catch (e) { alert(e.message); }
+        break;
+      }
       case 'titles-select-page': {
         const pageIds = titlesState.rows.filter((r) => r.actionable !== false).map((r) => r.id);
         pageIds.forEach((id) => titlesState.selected.add(id));

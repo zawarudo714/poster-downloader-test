@@ -750,11 +750,14 @@ def process_step2_one(db: Session, painting, poster, title, project) -> bool:
     return file_step2(db, painting, poster, title, project, gen)
 
 
-def step2_queue(db: Session, project):
+def step2_queue(db: Session, project, *, reedit: Optional[bool] = None):
     """
     Query: (painting, poster, title) waiting for step 2 and NOT already at
     OpenAI in an open batch, oldest first. Shared by the one-at-a-time path
     and the batch sender, so both take work in the same order.
+
+    `reedit` True = only posters being RE-EDITED (painted live, v306),
+    False = none of them (the batch sender), None = all.
     """
     from .models import MasterTitle, ProcessedImage, SavedPoster
     from .pipeline import get_setting, waiting_for_step2
@@ -768,12 +771,21 @@ def step2_queue(db: Session, project):
            .order_by(SavedPoster.original_save_date.asc(), ProcessedImage.id.asc()))
     if away:
         q = q.filter(ProcessedImage.id.notin_(away))
+    return _reedit_only(q, reedit)
+
+
+def _reedit_only(q, reedit: Optional[bool]):
+    from .models import SavedPoster
+    if reedit is True:
+        return q.filter(SavedPoster.reedit_at.isnot(None))
+    if reedit is False:
+        return q.filter(SavedPoster.reedit_at.is_(None))
     return q
 
 
 # ── The loop ────────────────────────────────────────────────────────────────
 
-def paint_queue(db: Session, project):
+def paint_queue(db: Session, project, *, reedit: Optional[bool] = None):
     """
     Query: (poster, title) waiting to be PAINTED in this project, oldest
     first. Shared by the one-at-a-time painter and the batch sender.
@@ -801,10 +813,10 @@ def paint_queue(db: Session, project):
     )
     if not step1_open(db, project):
         q = q.filter(SavedPoster.paint_requested_at.isnot(None))
-    return q
+    return _reedit_only(q, reedit)
 
 
-def _claim_next(db: Session, project):
+def _claim_next(db: Session, project, *, reedit: Optional[bool] = None):
     """
     Take the oldest waiting image for this project and mark it in progress.
 
@@ -812,7 +824,7 @@ def _claim_next(db: Session, project):
     mid-image must leave something the reaper can free, not a row that looks
     finished.
     """
-    row = paint_queue(db, project).first()
+    row = paint_queue(db, project, reedit=reedit).first()
     if row is None:
         return None, None
     poster, title = row
@@ -826,6 +838,89 @@ def _claim_next(db: Session, project):
     # off an unmarked picture is never painted (v268).
     db.commit()
     return poster, title
+
+
+def _paint_one(db: Session, project, *, reedit: Optional[bool]) -> bool:
+    """Paint ONE picture now (step 2 first, then step 1), outside any batch.
+    `reedit` as for paint_queue. Returns True if any work was done."""
+    from . import gpt_images as G
+    from . import ai_batches as AB
+    from .pipeline import step2_active
+    did_work = False
+    while True:      # one pass; `break` stands for the loop's old `continue`
+        # ONE AT A TIME. Step 2 first: the painting is already paid for,
+        # and the flatten is what the owner is waiting to look at.
+        if step2_active(db, project):
+            row = step2_queue(db, project, reedit=reedit).first()
+            problem2 = G.settings_problem(db, project, stage=2) if row is not None else None
+            if problem2:
+                AB.note_error(project, problem2)       # same as step 1 below (v279)
+                row = None
+            if row is not None:
+                painting, poster2, title2 = row
+                pid2 = painting.id
+                try:
+                    if process_step2_one(db, painting, poster2, title2, project):
+                        did_work = True
+                except Exception as e:               # noqa: BLE001
+                    db.rollback()
+                    from . import gpt_images as _G
+                    from .models import ProcessedImage as _PI
+                    again = db.query(_PI).filter_by(id=pid2).first()
+                    if again is not None:
+                        record_step2_failure(db, again, project, _G.TransientFailure(
+                            f"{type(e).__name__}: {e}"))
+                        db.commit()
+                    log.error("Step 2: painting %s failed unexpectedly: %s", pid2, e)
+                break
+
+        # THE MONTHLY SPEND CAP WAS REMOVED HERE IN v172, and this is the
+        # one place where that removal takes a real protection away. It
+        # used to stop the painting loop once the month's metered spend
+        # reached a ceiling. The owner had the cap set to 0 (off) and
+        # asked for the whole spend feature to go, so nothing on this
+        # server now limits what a night of painting can cost. His
+        # OpenAI account's own spend limit is what governs it.
+        # A missing style picture fails every photo alike: say so and
+        # claim nothing, rather than fail each photo for good (v279).
+        # Only re-edits asked for: nothing waiting means nothing to say,
+        # so a settings problem is not reported twice a cycle for nothing.
+        if reedit is True and paint_queue(db, project, reedit=True).first() is None:
+            break
+        problem = G.settings_problem(db, project, stage=1)
+        if problem:
+            AB.note_error(project, problem)
+            break
+        poster, title = _claim_next(db, project, reedit=reedit)
+        if poster is None:
+            break
+        # The claim above is COMMITTED, so the cycle-level rollback below
+        # cannot undo it. `process_one` handles its three known failure
+        # shapes and releases the claim in each; anything OUTSIDE those
+        # used to escape to the cycle handler and strand the poster at
+        # 'processing' — where, since the reaper began sparing nodes
+        # that are visibly producing (v140), a busy worker's wedged
+        # poster would never be freed at all. Rule 8: an exception must
+        # not escape past the point where the work was claimed.
+        #
+        # `report_process_failure` is the same call the node's report
+        # endpoint uses — releases the claim, bumps attempts, records
+        # the error, and past max_attempts it surfaces in the failure
+        # list instead of retrying forever.
+        pid = poster.id
+        try:
+            if process_one(db, poster, title, project):
+                did_work = True
+        except Exception as e:
+            db.rollback()
+            detail = f"{type(e).__name__}: {e}"
+            log.error("GPT: poster %s failed unexpectedly: %s", pid, detail)
+            from .pipeline import report_process_failure
+            report_process_failure(db, poster_id=pid, node="server",
+                                   error=detail)
+            db.commit()
+        break
+    return did_work
 
 
 def _cycle() -> bool:
@@ -883,6 +978,13 @@ def _cycle() -> bool:
             if not intake_open(db, project):
                 continue
 
+            # RE-EDITS OF LIVE POSTERS are painted one at a time, batch or
+            # not (owner, 2026-12-03): he is waiting to swap the picture on
+            # the shop, and a batch can take a day.
+            if _paint_one(db, project, reedit=True):
+                did_work = True
+                continue
+
             if batch_enabled(db, project):
                 # Everything waiting — step 2 and step 1 — goes out in the
                 # next send; nothing is painted one at a time.
@@ -895,73 +997,8 @@ def _cycle() -> bool:
                     log.error("Batch send failed for %s: %s", project.slug, e)
                 continue
 
-            # ONE AT A TIME. Step 2 first: the painting is already paid for,
-            # and the flatten is what the owner is waiting to look at.
-            if step2_active(db, project):
-                row = step2_queue(db, project).first()
-                problem2 = G.settings_problem(db, project, stage=2) if row is not None else None
-                if problem2:
-                    AB.note_error(project, problem2)       # same as step 1 below (v279)
-                    row = None
-                if row is not None:
-                    painting, poster2, title2 = row
-                    pid2 = painting.id
-                    try:
-                        if process_step2_one(db, painting, poster2, title2, project):
-                            did_work = True
-                    except Exception as e:               # noqa: BLE001
-                        db.rollback()
-                        from . import gpt_images as _G
-                        from .models import ProcessedImage as _PI
-                        again = db.query(_PI).filter_by(id=pid2).first()
-                        if again is not None:
-                            record_step2_failure(db, again, project, _G.TransientFailure(
-                                f"{type(e).__name__}: {e}"))
-                            db.commit()
-                        log.error("Step 2: painting %s failed unexpectedly: %s", pid2, e)
-                    continue
-
-            # THE MONTHLY SPEND CAP WAS REMOVED HERE IN v172, and this is the
-            # one place where that removal takes a real protection away. It
-            # used to stop the painting loop once the month's metered spend
-            # reached a ceiling. The owner had the cap set to 0 (off) and
-            # asked for the whole spend feature to go, so nothing on this
-            # server now limits what a night of painting can cost. His
-            # OpenAI account's own spend limit is what governs it.
-            # A missing style picture fails every photo alike: say so and
-            # claim nothing, rather than fail each photo for good (v279).
-            problem = G.settings_problem(db, project, stage=1)
-            if problem:
-                AB.note_error(project, problem)
-                continue
-            poster, title = _claim_next(db, project)
-            if poster is None:
-                continue
-            # The claim above is COMMITTED, so the cycle-level rollback below
-            # cannot undo it. `process_one` handles its three known failure
-            # shapes and releases the claim in each; anything OUTSIDE those
-            # used to escape to the cycle handler and strand the poster at
-            # 'processing' — where, since the reaper began sparing nodes
-            # that are visibly producing (v140), a busy worker's wedged
-            # poster would never be freed at all. Rule 8: an exception must
-            # not escape past the point where the work was claimed.
-            #
-            # `report_process_failure` is the same call the node's report
-            # endpoint uses — releases the claim, bumps attempts, records
-            # the error, and past max_attempts it surfaces in the failure
-            # list instead of retrying forever.
-            pid = poster.id
-            try:
-                if process_one(db, poster, title, project):
-                    did_work = True
-            except Exception as e:
-                db.rollback()
-                detail = f"{type(e).__name__}: {e}"
-                log.error("GPT: poster %s failed unexpectedly: %s", pid, detail)
-                from .pipeline import report_process_failure
-                report_process_failure(db, poster_id=pid, node="server",
-                                       error=detail)
-                db.commit()
+            if _paint_one(db, project, reedit=None):
+                did_work = True
     except Exception as e:
         db.rollback()
         log.error("GPT cycle failed: %s", e)

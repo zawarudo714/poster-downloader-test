@@ -456,6 +456,21 @@ Greenlight tab still work. Both settings are saved PER PROJECT and read per
 project — before v265 the payment hook read the mode without the project, so
 choosing MANUAL on the Greenlight tab had no effect on payment.
 
+### Re-editing a poster already live (v306, 2026-12-03)
+For a live poster with a bad painting. Title search → RE-EDIT on the poster.
+It leaves every normal review door and waits behind Approve Artwork →
+RE-EDITS, where the old picture is shown: REPAINT it, edit it in Photopea,
+or USE MY OWN PICTURE. Re-edit paintings go one at a time, ahead of any
+batch (the owner is waiting to swap the shop's picture). KEEP approves the
+new picture but queues NO upload, and the old picture's files stay. On the
+title search the poster's line then offers DOWNLOAD (the new print file,
+named after the listing) and, once the owner has swapped it on
+FineArtAmerica, REPLACED ON FAA: the 'uploaded' row moves to the new
+picture and the old files are deleted. The state is two columns on the
+poster, `reedit_at` and `reedit_old_pid`; the stage is read, never stored
+(`app/reedit.py`). A paused intake also pauses re-edit painting. Re-approving
+the old picture from the version picker ends the re-edit.
+
 ### When uploads start failing
 1. **Failures** tab → open the screenshot. It shows what the browser saw.
 2. If the markup changed: **Upload → Page Selectors**, fix it.

@@ -308,7 +308,7 @@ def send_due(db: Session, project) -> bool:
     if step2_active(db, project) and not _recently_refused(db, project, 2):
         # A picture already paid for and kept is filed by file_kept(),
         # never sent again (v287).
-        work = [w for w in step2_queue(db, project).limit(cap).all()
+        work = [w for w in step2_queue(db, project, reedit=False).limit(cap).all()
                 if not has_kept(2, w[0].id)]
         # A SETTING that fails every picture alike stops this step's send
         # before anything is claimed, instead of failing each picture (v279).
@@ -319,7 +319,7 @@ def send_due(db: Session, project) -> bool:
             sent += _send(db, project, stage=2, work=work)
     room = cap - sent
     if room > 0 and not _recently_refused(db, project, 1):
-        work = [w for w in paint_queue(db, project).limit(room).all()
+        work = [w for w in paint_queue(db, project, reedit=False).limit(room).all()
                 if not has_kept(1, w[0].id)]
         problem = G.settings_problem(db, project, stage=1) if work else None
         if problem:

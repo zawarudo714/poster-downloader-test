@@ -36,6 +36,11 @@
            only an explicit KEEP releases anything (v238). #}
         <button class="btn btn-info" data-action="review-held"
                 title="Pictures you left for Photoshop. They are not in the normal queue and are never released until you keep them here.">JUST&nbsp;THE&nbsp;PHOTOSHOP&nbsp;ONES&nbsp;<span data-held-count>0</span></button>
+        {# Live posters taken back with RE-EDIT on the title search (v306).
+           KEEP here releases nothing to the uploader: the new picture is
+           downloaded from the title search and replaced on FAA by hand. #}
+        <button class="btn btn-ghost" data-action="review-reedit"
+                title="Live {{ nouns | default('images', true) }} you took back with RE-EDIT on the title search. Keeping a new picture here does not upload it: download it from the title search and replace it on FineArtAmerica yourself.">RE-EDITS&nbsp;<span data-reedit-count>0</span></button>
         {# The queue order, remembered across visits. Applies to every door
            — the big button, a single day, a range, and the reruns. #}
         <label class="muted mono" style="margin-left:auto; display:flex; align-items:center; gap:6px">

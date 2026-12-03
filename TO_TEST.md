@@ -1485,6 +1485,21 @@ delete it there by hand.
   in the Shop 2 tab on Junique, not Shop 1 (not yet proven; the empty-shop
   "Create a new design" button is used there).
 
+## 124. RE-EDIT A POSTER ALREADY LIVE — v306
+
+- Pipeline → title search, find Marrakech. The live poster should show a
+  RE-EDIT button in the TITLE cell. Press it and confirm. A line under the
+  title should read that it is waiting to be redone, with CANCEL RE-EDIT.
+- STAGE → "Re-edits of live posters (1)" should list only that title.
+- Approve Artwork should show RE-EDITS (1). Open it: the old picture is
+  there. Press REPAINT and save. The new painting should come back within a
+  few minutes even though batches are on, behind RE-EDITS again.
+- KEEP it and save. Nothing new should appear on the Upload tab.
+- Back on the title search the line should offer DOWNLOAD. The file should
+  save under the listing's title. Swap it on FineArtAmerica yourself.
+- Press REPLACED ON FAA. The line should disappear. If it does not, or the
+  message says no files were removed, tell me.
+
 ## NOT ON THIS LIST, ON PURPOSE
 
 **Re-importing the catalogue.** No longer needed at all — corrected

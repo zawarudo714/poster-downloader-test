@@ -433,6 +433,15 @@ class SavedPoster(Base):
     # twice. It changes nothing while Step 1 is on.
     paint_requested_at   = Column(DateTime, nullable=True)
 
+    # RE-EDIT A LIVE POSTER (v306, owner 2026-12-03). Set while a poster that
+    # is already live on the marketplace is being redone: its new picture is
+    # painted live (never in a batch), approved WITHOUT queuing an upload,
+    # and downloaded by the owner, who swaps it on FineArtAmerica by hand.
+    # `reedit_old_pid` is the picture the live listing shows; its files stay
+    # on the Storage Box until he ticks REPLACED ON FAA (app/reedit.py).
+    reedit_at            = Column(DateTime, nullable=True)
+    reedit_old_pid       = Column(Integer, nullable=True)
+
     # rerun_hold_at and prompt_round_id were PROMPT TEST MODE's two marks
     # (v249). The mode was REMOVED in v264 — prompts are tested on the
     # laptop instead (../site_prompt_tester). The columns stay in existing

@@ -2742,6 +2742,11 @@ def admin_pick_title(
     )
     db.add(sp)
     db.flush()
+    # A title being RE-EDITED (v306) stays a re-edit: the new picture is
+    # painted live, approved without an upload, and the old live picture's
+    # files stay until REPLACED ON FAA is ticked.
+    from .. import reedit as RE
+    RE.carry_to(sp, live)
 
     # 5 · The title is finished, and a retired one comes back.
     was = t.status

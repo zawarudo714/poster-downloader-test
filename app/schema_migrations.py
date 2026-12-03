@@ -222,6 +222,10 @@ NEW_COLUMNS: list[tuple[str, str, str]] = [
     # has had its token counts copied yet, so ai_usage.sweep fills them in.
     ("ai_batches",       "usage_recorded_at", "DATETIME"),
     ("ai_batches",       "usage_note",     "VARCHAR(255)"),
+    # RE-EDIT A LIVE POSTER (v306). NULL on every existing row is the truth:
+    # no live poster was ever being redone this way before.
+    ("saved_posters",    "reedit_at",      "DATETIME"),
+    ("saved_posters",    "reedit_old_pid", "INTEGER"),
 ]
 
 # ════════════════════════════════════════════════════════════════════════════

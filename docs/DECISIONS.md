@@ -5,6 +5,25 @@ A replaced decision stays here, marked SUPERSEDED, never deleted.
 Older decisions are tagged `DECIDED <date>` where they apply (in the docs and
 in `AUDIT.md`); search for `DECIDED` to find them.
 
+- 2026-12-03 · RE-EDIT A LIVE POSTER (built v306; first called "pull back",
+  renamed because PULL BACK SELECTED already means un-greenlight): a RE-EDIT
+  button on the title search takes a live poster onto Approve Artwork's own
+  RE-EDITS door; it is redone with REPAINT, a Photopea edit or USE MY OWN
+  PICTURE, painted LIVE even with batches on, and approved WITHOUT queuing an
+  upload. The owner DOWNLOADs the new print file and swaps it on
+  FineArtAmerica by hand. The old Storage Box files are deleted only when he
+  ticks REPLACED ON FAA; the listing record then moves to the new picture.
+  Names never clash: a repaint is attempt MAX+1 (`_vN`), a step 2 redo
+  `_step2-N`, and `reedit.safe_print_path` moves a print file that would land
+  on the old name to `_reN` · owner's answers 2026-12-03 · `app/reedit.py`,
+  `check_reedit_old_files_untouched`, `tools/test_reedit.py`
+- 2026-12-01 · The live painting prompt is the round 20 "Towerfix" prompt (owner:
+  "lets settle for round 20 prompt as default"); it replaces the 2026-11-04
+  "$60 prompt". Round 20 adds a blur rule, a weaving fallback, "keep the
+  photograph's own viewpoint" and drops "terminals like its parts against the
+  sky" · pointy towers invented from blurry photos cost reruns · the owner
+  turned down the revamp (round 22) · `prompts/README.md`, old text in
+  `prompts/deprecated/painting_main_2026-11-04.txt`
 - 2026-12-01 · Slow pages are caught two ways: Needs Attention lists any page
   that took 2 s or more since the restart, and every deploy times every page on
   a copy of the live data and prints the ones at 1 s or more · Peek worker

@@ -88,6 +88,8 @@
       // they show (v238).
       const heldEl = $('[data-held-count]');
       if (heldEl) heldEl.textContent = d.held || 0;
+      const reEl = $('[data-reedit-count]');
+      if (reEl) reEl.textContent = d.reedits || 0;
       const totalImgs = (d.dates || []).reduce((n, r2) => n + (r2.images || 0), 0);
       batchSize = Number(d.batch_size || 0);
       // Relabel the big button to say what pressing it will actually load.
@@ -213,6 +215,9 @@
     } else if (mode === 'held') {
       $('[data-review-range]').textContent =
         'left for Photoshop — only what you KEEP (9) is released';
+    } else if (mode === 'reedit') {
+      $('[data-review-range]').textContent =
+        `re-edits of live ${PD.nouns} — KEEP uploads nothing; download it on the title search`;
     } else if (start || end) {
       $('[data-review-range]').textContent = `${start || 'start'} → ${end || 'today'}`;
     } else if (Number(d.batch_size) > 0 && waiting > titles.length) {
@@ -2109,6 +2114,9 @@
       case 'review-held':
         if (!(await openRange('', '', 'held'))) await loadDates();
         break;
+      case 'review-reedit':
+        if (!(await openRange('', '', 'reedit'))) await loadDates();
+        break;
       case 'review-prev':    move(-1); break;
       case 'review-next':    move(1);  break;
       case 'review-next-unmarked': moveToNextUnmarked(); break;
@@ -2119,7 +2127,9 @@
         const bare = unmarkedCount();
         if (!confirm(
             `Save only what you have marked?\n\n`
-            + `${releasedCount()} images you kept will go to the upload queue.`
+            + (mode === 'reedit'
+                ? `${releasedCount()} images you kept are NOT uploaded: download them on the title search.`
+                : `${releasedCount()} images you kept will go to the upload queue.`)
             + (leftCount()
                 ? (mode === 'held'
                     ? `\n${leftCount()} stay in the Photoshop queue.`

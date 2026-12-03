@@ -15,6 +15,7 @@ cost far more to read, answer a different question, and on a mounted working
 copy `git status` cannot refresh its index — it reports stale answers with
 no warning.
 
+- **2026-12-01 12:52** · `[178.105.34.144]` · `2a55977b` · v305 · v305: slow pages show in Needs Attention; every deploy times every page
 - **2026-12-01 12:39** · `[178.105.34.144]` · `e37baae6` · v304 · v304: Review list reads signature settings once (2.65 s to 0.2 s)
 - **2026-12-01 12:34** · `[178.105.34.144]` · `269a9caf` · v303 · v303: worker queue and Peek worker built in one batch (3.5 s to 0.14 s)
 - **2026-11-17 12:06** · `[178.105.34.144]` · `31c32595` · v302 · v302: keep turned-down worker pictures in data/rejected_originals instead of deleting them
@@ -44,4 +45,3 @@ no warning.
 - **2026-10-29 01:19** · `[178.105.34.144]` · `03d2e795` · v273 · v271-v273: redirects checked on picture downloads; deductions settle only what fits; honest Pipeline buttons
 - **2026-10-29 00:52** · `[178.105.34.144]` · `952bc44` · v270 · v269-v270: batch pictures safe from RELEASE/RETRY; prompt RESET names its tier; site-wide settings
 - **2026-10-29 00:35** · `[178.105.34.144]` · `8db47f68` · v268 · deploy v268 (with v267): dead TeePublic timer jobs removed; hand-named pictures keep their mark until painted
-- **2026-10-28 23:43** · `[178.105.34.144]` · `ae58e24a` · v266 · deploy v266

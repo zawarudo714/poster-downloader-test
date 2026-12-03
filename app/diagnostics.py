@@ -3961,7 +3961,62 @@ def check_own_picks_painted_while_step1_off(db: Session, scope: Scope) -> CheckR
     )
 
 
+def check_reedit_old_files_untouched(db: Session, scope: Scope) -> CheckResult:
+    """
+    INVARIANT: while a live poster is RE-EDITED (v306), the picture its live
+    listing shows still has its files, and no other picture names them.
+
+    The shop sells the old file until the owner swaps it by hand and ticks
+    REPLACED ON FAA (app/reedit.py). An approval that deleted it ('discarded'),
+    or a new print file built on the same path (`reedit.safe_print_path`
+    exists to stop that), would leave the listing with nothing behind it,
+    or overwrite it with a picture he never chose for it.
+    """
+    rows = []
+    total = 0
+    for sp, mt in (db.query(SavedPoster, MasterTitle)
+                     .join(MasterTitle, SavedPoster.master_title_id == MasterTitle.id)
+                     .filter(SavedPoster.reedit_at.isnot(None),
+                             SavedPoster.deleted_at.is_(None), scope.titles).all()):
+        old = (db.query(ProcessedImage).filter_by(id=sp.reedit_old_pid).first()
+               if sp.reedit_old_pid else None)
+        problem = None
+        if old is None:
+            problem = "its old live picture record is missing"
+        elif (old.review_status or "") == "discarded":
+            problem = "its old live picture was deleted before REPLACED ON FAA"
+        else:
+            paths = {p for p in (old.storage_path, old.preview_path,
+                                 old.master_path) if p}
+            if paths:
+                clash = (db.query(ProcessedImage.id)
+                           .filter(ProcessedImage.id != old.id,
+                                   ProcessedImage.review_status != "discarded",
+                                   or_(ProcessedImage.storage_path.in_(paths),
+                                       ProcessedImage.preview_path.in_(paths),
+                                       ProcessedImage.master_path.in_(paths)))
+                           .first())
+                if clash:
+                    problem = (f"picture {clash[0]} uses the same file as the "
+                               f"old live picture")
+        if problem:
+            total += 1
+            if len(rows) < MAX_ROWS:
+                rows.append(Finding(scope.title_of(mt), f"re-edit of poster {sp.id}: {problem}",
+                                    "/admin/pipeline", project=scope.label(mt.project_id)))
+    return _result(
+        "reedit_old_files_untouched",
+        f"{total} re-edit(s) lost or share the old live file"
+        if total else "Every re-edit still has its old live file, unshared",
+        "A live poster being re-edited must keep the file the shop is selling "
+        "until you tick REPLACED ON FAA. Tell me: do not tick it until this is "
+        "looked at.",
+        "error" if total else "ok", rows, total,
+    )
+
+
 CHECKS: list[Callable[[Session, "Scope"], CheckResult]] = [
+    check_reedit_old_files_untouched,
     check_batch_claims_have_an_open_batch,
     check_batch_pictures_stay_in_their_batch,
     check_batches_are_answered_in_time,

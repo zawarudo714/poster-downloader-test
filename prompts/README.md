@@ -2,11 +2,16 @@
 
 | File | Status |
 |---|---|
-| `painting_main.txt` | **The main painting prompt** since 2026-11-04 (DECIDED by the owner) |
+| `painting_main.txt` | **The main painting prompt** since 2026-12-01 (DECIDED by the owner): the round 20 "Towerfix" prompt, saved on the site with SAVE PROMPT on 2026-12-01 and read back identical (4,927 characters) |
+| `deprecated/painting_main_2026-11-04.txt` | The main prompt from 2026-11-04 to 2026-12-01 (the "$60 prompt", round 017/019). To go back: paste it into the prompt box and press SAVE PROMPT |
+| `painting_main_revamp_draft.txt` | DRAFT 2026-12-01, not on the site; the owner tried it (round 22 "Revamped") and turned it down: "not what i want". A rebuild of the main prompt against invented content: two passes (trace the photo, then paint it), a framing rule that crops and extends only plain sky (the fixed 58% horizon is gone), a fidelity block (nothing added, silhouettes kept exactly, sizes kept, unclear parts get less detail), and weaving that uses forms only at their real height. Lettering, colour and painting style are unchanged from the main prompt. About 18% longer than the towerfix draft |
+| `painting_main_towerfix_draft.txt` | DRAFT 2026-12-01, not on the site. Holds the NARROWED version (round 21); the round 20 version is now `painting_main.txt`. The old main prompt with four edits against invented towers in blurry or aerial photos (blur rule, weaving fallback, own viewpoint, no "terminals like its parts against the sky"). Round 20 "Towerfix" (2026-12-01): better on 3 of 20, worse on 2 (Ontario's hazy mountains went flat, Sonoran hills got sharper), so the blur rule was narrowed to buildings only. Round 21 "Towerfix v2" (narrowed, 2026-12-01) against the current prompt (round 19): better on 3 of 20 (Lake Lanier boat kept, Yamoussoukro, Ontario keeps a low hazy ridge instead of one raised peak), worse on 1 (Sonoran hills sharper), same on 16. Port Moresby's tower still gets a pointed cap. The 20 samples hold few blurry buildings, so the tower fix itself is still not proven |
 | `deprecated/painting_long_2026-11-01.txt` | The long prompt the site used until then. Kept as a backup; why it was dropped: `deprecated/painting_long_2026-11-01_NOTE.md` |
 
-`painting_main.txt` is the "$60 prompt" with the reworded title, 4,567
-characters and 643 words. It is the prompt tested in site_prompt_tester round
+Since 2026-12-01 `painting_main.txt` is the round 20 "Towerfix" prompt. The
+rest of this paragraph and the measurements below describe the prompt before
+it, now `deprecated/painting_main_2026-11-04.txt`: the "$60 prompt" with the
+reworded title, 4,567 characters and 643 words. It is the prompt tested in site_prompt_tester round
 017 ("Iteration 2 $60") and is the same text as
 `site_prompt_tester/prompt_short_60_v2.txt`.
 

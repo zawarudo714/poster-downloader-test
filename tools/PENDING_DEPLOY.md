@@ -1,12 +1,14 @@
 # Not yet deployed
 
-v305: slow pages are caught without the owner.
-- Needs Attention lists every page that took 2 s or more since the last restart
-  (`main._SLOW`, `pipeline_admin.slow_pages_now`), Diagnostics excepted.
-- Every deploy times every page as admin and each worker on a copy of the live
-  data (`tools/speed_sweep.py`, called by `deploy_cli.py`) and prints !! lines
-  for any at 1 s or more.
-- Tests: `tools/test_slow_pages.py`, `tools/test_queue_batched.py`.
+## v306 · RE-EDIT A LIVE POSTER
+
+- Title search: RE-EDIT on a live poster, STAGE "Re-edits of live posters",
+  CANCEL RE-EDIT, DOWNLOAD, REPLACED ON FAA. Approve Artwork: RE-EDITS door.
+- Re-edit paintings go one at a time ahead of batches; approving one queues
+  no upload and keeps the old files until REPLACED ON FAA.
+- Two new columns on saved_posters (`reedit_at`, `reedit_old_pid`), added at
+  startup. New Diagnostics check `check_reedit_old_files_untouched`.
+- Node (`worker_service/`) unchanged.
 
 Whoever changes code writes here what is waiting and why; the deploy tool
 empties this file once the server is confirmed to be running it.

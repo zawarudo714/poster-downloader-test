@@ -44,6 +44,7 @@ from sqlalchemy import and_, case, func, or_
 from sqlalchemy.orm import Session
 
 from .. import pipeline as P
+from .. import reedit as RE
 from ..audit import log as log_activity
 from ..auth import require_admin
 from ..config import WORKSPACE_DIR
@@ -622,6 +623,12 @@ def api_titles(
                                P.awaiting_greenlight_poster_filter())
                  ))
         )
+    elif status == "reedit":
+        # Live posters being RE-EDITED (v306), whatever their stage.
+        query = query.filter(MasterTitle.id.in_(
+            db.query(SavedPoster.master_title_id)
+              .filter(SavedPoster.deleted_at.is_(None),
+                      SavedPoster.reedit_at.isnot(None))))
     elif status:
         query = query.filter(MasterTitle.pipeline_status == status)
 
@@ -671,6 +678,10 @@ def api_titles(
               .order_by(SavedPoster.created_at.asc())
               .all()
         )
+        live_ids = {pid for (pid,) in
+                    db.query(UploadTracking.saved_poster_id)
+                      .filter(UploadTracking.saved_poster_id.in_([p.id for p in posters] or [0]),
+                              UploadTracking.status == "uploaded").all()}
         uploaded = (
             db.query(func.count(UploadTracking.id))
               .filter(UploadTracking.saved_poster_id.in_([p.id for p in posters] or [0]),
@@ -711,7 +722,11 @@ def api_titles(
             "actionable": len(posters) > 0,
             "posters": [
                 {"id": p.id, "filename": p.filename, "status": p.pipeline_status,
-                 "attempts": p.process_attempts, "error": p.process_error}
+                 "attempts": p.process_attempts, "error": p.process_error,
+                 # RE-EDIT (v306): may this poster be taken back, and where
+                 # its re-edit stands (to_redo/painting/to_review/ready).
+                 "live": p.id in live_ids,
+                 "reedit": RE.stage(db, p)}
                 for p in posters
             ],
         })
@@ -719,7 +734,125 @@ def api_titles(
     return JSONResponse({
         "ok": True, "page": page, "page_size": page_size, "total": total,
         "pages": (total + page_size - 1) // page_size, "items": items,
+        "reedit_total": (db.query(func.count(SavedPoster.id))
+                           .join(MasterTitle, SavedPoster.master_title_id == MasterTitle.id)
+                           .filter(_title_scope(db, project),
+                                   SavedPoster.deleted_at.is_(None),
+                                   SavedPoster.reedit_at.isnot(None)).scalar() or 0),
     })
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+#  RE-EDIT A LIVE POSTER (v306, owner 2026-12-03) — app/reedit.py
+# ═══════════════════════════════════════════════════════════════════════════
+
+def _reedit_poster(request: Request, admin: User, db: Session, poster_id) -> SavedPoster:
+    try:
+        pid = int(poster_id)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "poster_id is required.")
+    poster = db.query(SavedPoster).filter_by(id=pid).first()
+    if poster is None or poster.deleted_at is not None:
+        raise HTTPException(404, "That picture is no longer on its title.")
+    title = db.query(MasterTitle).filter_by(id=poster.master_title_id).first()
+    here = _project(request, admin, db)
+    owner = P.project_for_title(db, title) if title else None
+    if owner is None or owner.id != here.id:
+        raise HTTPException(404, "That picture belongs to another project.")
+    return poster
+
+
+@router.post("/api/reedit/start")
+def api_reedit_start(request: Request, payload: dict = Body(...),
+                     admin: User = Depends(require_admin),
+                     db: Session = Depends(get_db)):
+    """RE-EDIT: take a live poster back onto Approve Artwork (RE-EDITS)."""
+    poster = _reedit_poster(request, admin, db, payload.get("poster_id"))
+    why = RE.start(db, poster, now=datetime.utcnow())
+    if why:
+        raise HTTPException(409, why)
+    log_activity(db, user=admin, action="reedit_start", target_type="saved_poster",
+                 target_id=poster.id, details={"old_picture": poster.reedit_old_pid})
+    db.commit()
+    return JSONResponse({"ok": True, "stage": RE.stage(db, poster)})
+
+
+@router.post("/api/reedit/cancel")
+def api_reedit_cancel(request: Request, payload: dict = Body(...),
+                      admin: User = Depends(require_admin),
+                      db: Session = Depends(get_db)):
+    """Give up a re-edit before anything was redone."""
+    poster = _reedit_poster(request, admin, db, payload.get("poster_id"))
+    why = RE.cancel(db, poster)
+    if why:
+        raise HTTPException(409, why)
+    log_activity(db, user=admin, action="reedit_cancel", target_type="saved_poster",
+                 target_id=poster.id, details={})
+    db.commit()
+    return JSONResponse({"ok": True})
+
+
+@router.get("/api/reedit/download/{poster_id}")
+def api_reedit_download(poster_id: int, request: Request,
+                        admin: User = Depends(require_admin),
+                        db: Session = Depends(get_db)):
+    """DOWNLOAD the new print file of a re-edited poster, to swap on the
+    shop by hand. Only once it is approved: before that there is no print
+    file, and a half-decided picture must not reach the shop."""
+    from fastapi.responses import Response
+    from ..storage_remote import StorageError, read_bytes
+    poster = _reedit_poster(request, admin, db, poster_id)
+    if RE.stage(db, poster) != "ready":
+        raise HTTPException(409, "There is no approved new picture to download yet.")
+    new = RE.current_picture(db, poster)
+    if not new.storage_path:
+        raise HTTPException(409, "The new picture has no print file yet. Approve it again.")
+    title = db.query(MasterTitle).filter_by(id=poster.master_title_id).first()
+    try:
+        data = read_bytes(db, new.storage_path, project=P.project_for_title(db, title))
+    except StorageError as e:
+        raise HTTPException(502, f"Could not fetch the file: {e}")
+    live = (db.query(UploadTracking.remote_title)
+              .filter(UploadTracking.saved_poster_id == poster.id,
+                      UploadTracking.status == "uploaded").first())
+    name = (live[0] if live and live[0] else
+            new.storage_path.rsplit("/", 1)[-1].rsplit(".", 1)[0])
+    ext = new.storage_path.rsplit(".", 1)[-1].lower()
+    safe = re.sub(r"[^A-Za-z0-9 ,._()-]+", "", name).strip() or f"poster_{poster.id}"
+    return Response(content=data,
+                    media_type="image/png" if ext == "png" else "image/jpeg",
+                    headers={"Content-Disposition":
+                             f'attachment; filename="{safe}.{ext}"'})
+
+
+@router.post("/api/reedit/replaced")
+def api_reedit_replaced(request: Request, payload: dict = Body(...),
+                        admin: User = Depends(require_admin),
+                        db: Session = Depends(get_db)):
+    """REPLACED ON FAA: the owner swapped the picture on the shop himself.
+    The listing record moves onto the new picture, the re-edit ends, and the
+    old picture's files are deleted from the Storage Box (after the commit,
+    so a Storage Box having a moment cannot undo his tick; leftovers show in
+    Diagnostics as orphan files)."""
+    poster = _reedit_poster(request, admin, db, payload.get("poster_id"))
+    old_pid = poster.reedit_old_pid
+    why, doomed = RE.replaced(db, poster)
+    if why:
+        raise HTTPException(409, why)
+    new = RE.current_picture(db, poster)
+    log_activity(db, user=admin, action="reedit_replaced", target_type="saved_poster",
+                 target_id=poster.id,
+                 details={"old_picture": old_pid, "new_picture": new.id if new else None,
+                          "files": doomed})
+    db.commit()
+    removed = 0
+    if doomed:
+        from ..storage_remote import delete_paths
+        from ..review_cache import clear as _clear_cache
+        title = db.query(MasterTitle).filter_by(id=poster.master_title_id).first()
+        removed = delete_paths(db, doomed, project=P.project_for_title(db, title))
+        _clear_cache(doomed)
+    return JSONResponse({"ok": True, "files_removed": removed})
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -3677,6 +3810,27 @@ def _safe_batch_size(db: Session, project) -> int:
         return 0
 
 
+def _reedit_door_filter():
+    """The RE-EDITS door (v306): current pictures of live posters being
+    re-edited that want a look — the old live picture itself until
+    something is redone, then each new one waiting for a verdict. An
+    approved new picture has left the door: it waits for REPLACED ON FAA
+    on the title search."""
+    from sqlalchemy import and_, or_
+    return and_(SavedPoster.reedit_at.isnot(None),
+                or_(ProcessedImage.review_status.in_(("pending", "held")),
+                    ProcessedImage.id == SavedPoster.reedit_old_pid))
+
+
+def _reedit_door(db: Session, project):
+    return (db.query(ProcessedImage.id)
+              .join(SavedPoster, ProcessedImage.saved_poster_id == SavedPoster.id)
+              .filter(ProcessedImage.is_current == 1,
+                      ProcessedImage.project_id == project.id,
+                      SavedPoster.deleted_at.is_(None),
+                      _reedit_door_filter()))
+
+
 @router.get("/api/review/dates")
 def api_review_dates(
     request: Request,
@@ -3700,7 +3854,9 @@ def api_review_dates(
                   ProcessedImage.review_status == "pending",
                   ProcessedImage.project_id == project.id,
                   # A withdrawn picture's painting is never work (v239).
-                  SavedPoster.deleted_at.is_(None))
+                  SavedPoster.deleted_at.is_(None),
+                  # Re-edits of live posters wait in their own door (v306).
+                  SavedPoster.reedit_at.is_(None))
           .group_by(SavedPoster.original_save_date)
           .order_by(SavedPoster.original_save_date.desc())
           .all()
@@ -3715,16 +3871,23 @@ def api_review_dates(
         # left this button reading 4 with nothing to review (owner's find,
         # 2026-09-06).
         "reruns": db.query(func.count(ProcessedImage.id))
+                    .join(SavedPoster, ProcessedImage.saved_poster_id == SavedPoster.id)
                     .filter(ProcessedImage.review_status == "pending",
                             ProcessedImage.is_current == 1,
                             ProcessedImage.attempt > 1,
+                            SavedPoster.reedit_at.is_(None),
                             ProcessedImage.project_id == project.id).scalar() or 0,
         # Pictures LEFT FOR PHOTOSHOP, waiting in their own door. Current
         # rows only, the same spelling as every other count on this screen.
         "held": db.query(func.count(ProcessedImage.id))
+                  .join(SavedPoster, ProcessedImage.saved_poster_id == SavedPoster.id)
                   .filter(ProcessedImage.review_status == "held",
                           ProcessedImage.is_current == 1,
+                          SavedPoster.reedit_at.is_(None),
                           ProcessedImage.project_id == project.id).scalar() or 0,
+        # RE-EDITS of live posters waiting for a look (v306): the old live
+        # picture before anything is redone, and each new one to judge.
+        "reedits": _reedit_door(db, project).count(),
         # How many painted images the REVIEW EVERYTHING WAITING button loads
         # at once. 0 means all of them (batching off). The button label reads
         # this to say "REVIEW NEXT 20" instead of "everything". Guarded so a
@@ -3766,7 +3929,13 @@ def api_review_queue(
                   # A withdrawn picture's painting is never work (v239).
                   SavedPoster.deleted_at.is_(None))
     )
-    if status == "rerun":
+    if status == "reedit":
+        q = q.filter(_reedit_door_filter())
+    else:
+        q = q.filter(SavedPoster.reedit_at.is_(None))
+    if status == "reedit":
+        pass
+    elif status == "rerun":
         # "Review reruns" means the FRESH attempts awaiting a verdict, not
         # the superseded originals (those keep status 'rerun' for ever, as
         # evidence). Asking for the originals gave the owner a button
@@ -4311,6 +4480,14 @@ def _build_print_file(db: Session, processed, color: str, project,
                                         attempt=processed.attempt or 1)
     if not rel:
         raise RuntimeError("Cannot work out where this print file should go.")
+    # Never over the file a live listing is selling while it is re-edited.
+    from .. import reedit as RE
+    moved = RE.safe_print_path(db, processed, rel)
+    if moved != rel:
+        rel = moved
+        needs_file = True
+        if processed.preview_path in RE.spared_paths(db, processed.saved_poster):
+            processed.preview_path = None
 
     tmpdir = WORKSPACE_DIR / "_recolor"
     tmpdir.mkdir(parents=True, exist_ok=True)
@@ -5126,7 +5303,18 @@ def api_review_decide(
                 # of one of the 417 owns the LIVE print file).
                 kept_paths = {processed.storage_path, processed.preview_path,
                               processed.master_path}
+                # RE-EDIT (v306): approving the OLD live picture again ends
+                # the re-edit; approving a new one keeps the old picture's
+                # files until the owner ticks REPLACED ON FAA, because the
+                # shop is still selling it until he swaps it.
+                if RE.in_reedit(poster) and processed.id == poster.reedit_old_pid:
+                    RE.clear(poster)
+                old_live = poster.reedit_old_pid if RE.in_reedit(poster) else None
                 for other in losers:
+                    if other.id == old_live:
+                        if (other.review_status or "") != "discarded":
+                            other.review_status = "superseded"
+                        continue
                     # A row already emptied on an earlier approval is skipped,
                     # so pressing approve twice does not count the same files
                     # again and does not have to reach the Storage Box at all.
@@ -5161,15 +5349,19 @@ def api_review_decide(
             # review screen said "released", the funnel showed 'processed',
             # and nothing ever uploaded — because no upload row existed for
             # the dispatcher to find.
-            if poster is not None and title is not None:
+            # A RE-EDITED poster is never queued for upload (v306): the
+            # owner swaps the picture on FineArtAmerica by hand.
+            if poster is not None and title is not None \
+                    and not RE.in_reedit(poster):
                 P.ensure_upload_rows(db, poster=poster, title=title,
                                      processed=processed,
                                      project=P.project_for_title(db, title))
-                # A LIVE poster stays live. One of the 417 that went round
-                # again for a repaint came back 'processed'; approving its
-                # new picture does not send it again (its 'uploaded' row is
-                # left alone by ensure_upload_rows — RE-UPLOAD on the Listing
-                # check tab is the way, v289), so it says 'uploaded' again.
+            # A LIVE poster stays live. One of the 417 that went round
+            # again for a repaint came back 'processed'; approving its
+            # new picture does not send it again (its 'uploaded' row is
+            # left alone by ensure_upload_rows — RE-UPLOAD on the Listing
+            # check tab is the way, v289), so it says 'uploaded' again.
+            if poster is not None:
                 P.restore_live_status(db, poster)
             # The review cache exists to make revisiting fast; once an image
             # is approved and heading for upload nobody reviews it again, so

@@ -1500,6 +1500,18 @@ delete it there by hand.
 - Press REPLACED ON FAA. The line should disappear. If it does not, or the
   message says no files were removed, tell me.
 
+## 125. ONE UPLOAD RUN A DAY — v308
+
+- Pipeline → Overview, UPLOAD ACCOUNTS: the account should show a green
+  RUN OPEN TILL hh:mm pill today (the window opened when the new version
+  first asked). Between that time and 03:00 it should read NEXT RUN 03:00.
+- Tomorrow morning, look after 04:00: the uploads should have gone out in
+  one stretch from about 03:00, not spread through the day.
+- Approve something in the afternoon: it should wait in the queue until the
+  next 03:00 run.
+- Settings → Upload: the four new boxes should be there, "Upload once a day"
+  ticked, 03:00, 6 hours, 60 minutes.
+
 ## NOT ON THIS LIST, ON PURPOSE
 
 **Re-importing the catalogue.** No longer needed at all — corrected

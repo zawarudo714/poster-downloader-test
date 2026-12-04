@@ -5,6 +5,19 @@ A replaced decision stays here, marked SUPERSEDED, never deleted.
 Older decisions are tagged `DECIDED <date>` where they apply (in the docs and
 in `AUDIT.md`); search for `DECIDED` to find them.
 
+- 2026-12-04 · ONE DAILY UPLOAD RUN (built v308): new uploads are handed out
+  only in a window that opens at 03:00 Nairobi (`upload_run_at`) on the
+  node's first ask and stays open 6 hours (`upload_run_window_hours`); if the
+  node is off at 03:00 the window opens when it comes back. Inside it, runs
+  of up to 40 go until the 100 is used. A failed upload waits 60 minutes
+  (`upload_retry_after_min`) before its retry; a logged-out account still
+  stops the run. The 100-in-24-hours rule stays underneath. The window opens
+  on the first ask even with no room, so one late day costs the next morning
+  instead of moving every later day. Switch: `upload_run_enabled`. 03:00
+  keeps clear of the 22:00 earnings window · owner: "I would have preferred
+  it just uploads 100 in one go", answers 1-3 · `pipeline.upload_run_state`,
+  `tools/test_upload_daily_run.py`
+
 - 2026-12-03 · RE-EDIT A LIVE POSTER (built v306; first called "pull back",
   renamed because PULL BACK SELECTED already means un-greenlight): a RE-EDIT
   button on the title search takes a live poster onto Approve Artwork's own

@@ -998,6 +998,10 @@ class UploadAccount(Base):
     # an account is paused or runs out of work.
     rotation_order    = Column(Integer, nullable=False, default=100)
     rotation_size     = Column(Integer, nullable=True)
+    # ONE DAILY UPLOAD RUN (v308): when this account's run window opened —
+    # the first time the node asked for it on or after `upload_run_at`.
+    # `pipeline.upload_run_state` reads it; nothing else writes it.
+    run_opened_at     = Column(DateTime, nullable=True)
 
     # ── The name the MARKETPLACE prints on the listing ──────────────────
     # Not the account name, not the login, and NOT derivable from
@@ -1325,6 +1329,9 @@ class UploadTracking(Base):
     claimed_at         = Column(DateTime, nullable=True)
     claimed_by         = Column(String(64), nullable=True)
     uploaded_at        = Column(DateTime, nullable=True, index=True)
+    # When the last attempt failed (v308): with the daily run on, a failed
+    # upload waits `upload_retry_after_min` before it is tried again.
+    failed_at          = Column(DateTime, nullable=True)
     removed_at         = Column(DateTime, nullable=True)
     removed_reason     = Column(Text, nullable=True)
     # SET WHEN A DELETED LISTING IS SENT BACK UP (v289, pipeline.relist_listing).

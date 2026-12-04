@@ -226,6 +226,10 @@ NEW_COLUMNS: list[tuple[str, str, str]] = [
     # no live poster was ever being redone this way before.
     ("saved_posters",    "reedit_at",      "DATETIME"),
     ("saved_posters",    "reedit_old_pid", "INTEGER"),
+    # v308: ONE DAILY UPLOAD RUN. When this account's run window opened, and
+    # when an upload last failed (a failure waits an hour before its retry).
+    ("upload_accounts",  "run_opened_at",  "DATETIME"),
+    ("upload_tracking",  "failed_at",      "DATETIME"),
 ]
 
 # ════════════════════════════════════════════════════════════════════════════

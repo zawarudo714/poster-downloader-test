@@ -471,6 +471,17 @@ poster, `reedit_at` and `reedit_old_pid`; the stage is read, never stored
 (`app/reedit.py`). A paused intake also pauses re-edit painting. Re-approving
 the old picture from the version picker ends the re-edit.
 
+### One upload run a day (v308, 2026-12-04)
+New uploads go out once a day. The run window opens at 03:00 Nairobi the
+first time the node asks for the account, and stays open 6 hours; inside it,
+runs of up to 40 go until the account's 100 in 24 hours is used. Anything
+approved after the window waits for the next 03:00. If the node was off, the
+window opens when it comes back; the next morning then has less room (the
+24-hour rule) and the day after is back to a full 03:00 run. A failed upload
+is retried 60 minutes later, inside the window. Settings: Upload tab, "Upload
+once a day" (off = upload whenever there is room, as before). Each account
+shows RUN OPEN TILL hh:mm or NEXT RUN 03:00.
+
 ### When uploads start failing
 1. **Failures** tab → open the screenshot. It shows what the browser saw.
 2. If the markup changed: **Upload → Page Selectors**, fix it.

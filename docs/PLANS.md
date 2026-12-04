@@ -8,6 +8,11 @@ painful to retrofit.**
 Stated plans, in order. `DECIDED` by the owner — intentions, not
 commitments with dates.
 
+**Next niche, stated 2026-12-04:** an automated engine that makes QUOTE
+posters, beside Travel Locations. No workers. Its own FineArtAmerica account
+and a different workflow. Its daily upload run perhaps at 06:00, to stay
+clear of travel's 03:00 run; to be decided when it is built.
+
 1. **Get Travel Locations earning.** The only active work. Needs the master
    sheet, the Brave query, the FAA keywords and the GPT prompt — all four are
    the owner's to state, and none can be guessed.

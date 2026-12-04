@@ -197,9 +197,17 @@
        'Off by default. The daily cap counts the last 24 hours. This adds a fixed wait after an account\'s last upload before it starts another batch. It sits ON TOP of the daily cap — both have to allow it — so switching this on can only ever slow uploading down, never speed it up.'],
       ['upload_gap_hours',    'number', 'Hours to wait',
        'How long after the last design went up before the same account may start another batch. 12 by default. A batch already running is never interrupted; this only decides when the next one may begin. 0 is the same as switching it off.'],
+      ['upload_run_enabled',  'bool',   'Upload once a day',
+       'On: uploads go out once a day, in one run starting at the time below, instead of whenever the last 24 hours has room. If the upload machine is off then, the run starts when it comes back. Off: uploads go whenever there is room, as before. The limit of 100 in 24 hours applies either way.'],
+      ['upload_run_at',       'text',   'Daily upload run starts at',
+       'Nairobi time, HH:MM. 03:00 by default.'],
+      ['upload_run_window_hours', 'number', 'Run stays open (hours)',
+       'How long after the run starts new uploads may still go out, so the run and its retries can finish. 6 by default. Anything approved after that waits for the next day\'s run.'],
+      ['upload_retry_after_min', 'number', 'Retry a failed upload after (min)',
+       'With the daily run on, a failed upload waits this long before it is tried again, inside the run. 60 by default.'],
       ['upload_max_attempts', 'number', 'Max attempts',      'Retries before an upload is parked for review.'],
       ['upload_sequential',   'bool',   'Sequential uploads','Strongly recommended. One tab at a time. The old parallel-tab approach lost 20-30% of every batch to stale tabs, memory pressure and session timeouts.'],
-      ['schedule_mode',       'select', 'Schedule',          'Continuous runs whenever there is work. Daily waits for the start hour.', ['continuous', 'daily']],
+      ['schedule_mode',       'select', 'Schedule',          'Leave on continuous. This is the upload machine\'s own older switch: daily only means "do nothing before the start hour", then it works until midnight. The once-a-day upload run is "Daily upload run starts at" above.', ['continuous', 'daily']],
       ['daily_start_hour',    'number', 'Daily start hour',  'Node local time, 0-23. Only used in daily mode.'],
       ['poll_interval_s',     'number', 'Poll interval (s)', 'How often the node asks for work while there is work to do.'],
       ['poll_interval_idle_s','number', 'Idle poll interval (s)', 'How often the node asks for work once it has been idle for a while. Stops an overnight idle box making thousands of pointless requests and filling its console. Set it equal to the normal poll interval to switch the back-off off.'],
@@ -684,6 +692,20 @@
     });
   }
 
+  // ONE DAILY UPLOAD RUN (v308): why an account with room is not uploading.
+  // Drawn on both account rows, like the gap pill beside it.
+  function runPill(a) {
+    const r = a.run;
+    if (!r || !r.on) return '';
+    if (r.open && r.closes_at) {
+      return `<span class="status-pill status-ok" title="New uploads go out until ${esc(r.closes_at)}; a failed one is retried an hour later.">RUN OPEN TILL ${esc(r.closes_at)}</span>`;
+    }
+    if (r.opens_now) {
+      return `<span class="status-pill status-pending" title="The daily run starts the next time the upload machine asks for work.">RUN STARTING</span>`;
+    }
+    return `<span class="status-pill status-pending" title="Uploads go out once a day. New ones wait for the next run.">NEXT RUN ${esc(r.at)}</span>`;
+  }
+
   function renderAccountQuotas() {
     const el = q('[data-account-quotas]');
     if (!overview.accounts.length) {
@@ -702,6 +724,7 @@
             ${paused ? `<span class="status-pill status-error">PAUSED</span>` : ''}
             ${!a.is_enabled ? `<span class="status-pill">DISABLED</span>` : ''}
             <span class="muted mono">${a.quota.used} / ${a.quota.limit} in 24 h · ${a.pending} queued</span>
+            ${runPill(a)}
             ${a.gap && a.gap.waiting
               ? `<span class="status-pill status-pending">WAITING ${esc(a.gap.ready_at)}</span>`
               : ''}
@@ -1739,6 +1762,7 @@
             ${a.banned ? '<span class="status-pill status-error">BANNED</span>' : ''}
             ${a.is_enabled || a.banned ? '' : '<span class="status-pill">DISABLED</span>'}
             ${a.available || a.banned ? '' : '<span class="status-pill status-error">PAUSED</span>'}
+            ${runPill(a)}
             ${a.gap && a.gap.waiting
               ? `<span class="status-pill status-pending">WAITING ${esc(a.gap.ready_at)}</span>`
               : ''}

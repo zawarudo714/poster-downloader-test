@@ -256,6 +256,7 @@ def api_overview(
             # send this, because a gap visible on one panel and invisible on
             # the other is the same account looking broken on one of them.
             "gap": _gap_for_screen(P.upload_gap_state(db, account)),
+            "run": _run_for_screen(P.upload_run_state(db, account)),
         })
 
     nodes = []
@@ -1093,6 +1094,7 @@ def api_accounts(
             # paused, and nothing uploading. "A working feature that looks
             # like a fault is a bad feature."
             "gap": _gap_for_screen(P.upload_gap_state(db, account)),
+            "run": _run_for_screen(P.upload_run_state(db, account)),
             "stats": stats,
         })
     return JSONResponse({"ok": True, "accounts": out})
@@ -1116,6 +1118,18 @@ def _gap_for_screen(state: dict) -> dict:
                      if state.get("ready_at") else ""),
         "last_at": (fmt_local(state["last_at"], "%Y-%m-%d %H:%M")
                     if state.get("last_at") else ""),
+    }
+
+
+def _run_for_screen(state: dict) -> dict:
+    """The daily upload run (v308) in local times, for both account rows."""
+    return {
+        "on": bool(state.get("on")),
+        "at": state.get("at") or "",
+        "open": bool(state.get("open")),
+        "opens_now": bool(state.get("opens_now")),
+        "closes_at": (fmt_local(state["closes_at"], "%H:%M")
+                      if state.get("closes_at") else ""),
     }
 
 

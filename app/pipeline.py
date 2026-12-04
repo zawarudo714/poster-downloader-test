@@ -698,6 +698,20 @@ DEFAULTS: dict[str, Any] = {
     "upload_gap_enabled": False,
     "upload_gap_hours":   12,
 
+    # ── ONE DAILY UPLOAD RUN (v308, DECIDED 2026-12-04) ──────────────────
+    # The owner: "I would have preferred it just uploads 100 in one go."
+    # New uploads are handed out only inside a window that opens at
+    # `upload_run_at` (APP_TZ, Nairobi) and lasts `upload_run_window_hours`;
+    # a failed upload waits `upload_retry_after_min` before its retry. The
+    # 24-hour cap still sits underneath. `upload_run_enabled` off = uploads
+    # go whenever there is room, as before v308 (a blank time cannot mean
+    # off: an empty setting falls back to its default). See
+    # `upload_run_state`. GLOBAL for the same reason as the gap above.
+    "upload_run_enabled":      True,
+    "upload_run_at":           "03:00",
+    "upload_run_window_hours": 6,
+    "upload_retry_after_min":  60,
+
     # WHERE OUR OWN TRADING STARTS on the marketplace, as YYYY-MM-DD.
     #
     # Asked for on 2026-09-09. The owner is reusing a FineArtAmerica account
@@ -1007,6 +1021,8 @@ SITE_WIDE = frozenset({
     "poll_interval_s", "schedule_mode", "daily_start_hour",
     "poll_interval_idle_s", "poll_idle_after_min", "node_log_retention_days",
     "upload_gap_enabled", "upload_gap_hours", "upload_pause_after_failures",
+    "upload_run_enabled", "upload_run_at", "upload_run_window_hours",
+    "upload_retry_after_min",
     "failure_evidence_keep",
     "earnings_daily_run_started_at", "earnings_last_run_at",
     "earnings_last_run_day", "earnings_max_pages_per_run",
@@ -3457,6 +3473,78 @@ def upload_gap_state(db: Session, account: UploadAccount) -> dict:
     return out
 
 
+def upload_run_state(db: Session, account: UploadAccount, *,
+                     now: Optional[datetime] = None) -> dict:
+    """
+    ONE DAILY UPLOAD RUN (v308, DECIDED 2026-12-04): may this account be
+    handed NEW uploads right now?
+
+    The owner: "I would have preferred it just uploads 100 in one go", at a
+    set time, with failures retried an hour later. Before v308 an account
+    uploaded whenever the last 24 hours had room, so the day came in rolls
+    that copied the day before.
+
+    THE RULE. Each day's period starts at `upload_run_at` (APP_TZ). The run
+    window OPENS the first time the node asks for this account in the
+    period: at 03:00 when the node is on, later when it was off or the
+    account was parked (the catch-up, owner's answer 2). It stays open
+    `upload_run_window_hours`, long enough for a run of 100 and its retries
+    an hour apart; then nothing new is handed out until the next period.
+
+    WHY IT OPENS ON THE NODE'S FIRST ASK, EVEN WITH NO ROOM. After a late
+    catch-up (say 15:00), the next 03:00 has no room until 15:00. Opening
+    the window at 03:00 anyway lets that day pass with nothing sent, and the
+    day after starts at 03:00 with the full 100 again. Opening only when
+    room appears would move every later day to 15:00 for good.
+
+    The 24-hour cap (`account_quota`) still applies underneath: this can
+    only hold uploads back, never add any. `upload_run_enabled` off, an
+    unreadable time, or a window of 0 hours means off — uploads go whenever
+    there is room.
+
+    Returns, always the same shape:
+        on          the daily run is switched on
+        at          "HH:MM", the daily start
+        open        new uploads may be handed out now
+        opens_now   the window is not open yet this period; a claim opens it
+        opened_at   when this period's window opened (UTC), or None
+        closes_at   when it closes (UTC), or None
+        next_at     the next period's start (UTC)
+    """
+    from .timeutil import to_local, utc_start_of_local_day
+
+    now = now or datetime.utcnow()
+    out = {"on": False, "at": "", "open": True, "opens_now": False,
+           "opened_at": None, "closes_at": None, "next_at": None}
+    if not get_setting(db, "upload_run_enabled"):
+        return out
+    at = _parse_hhmm(get_setting(db, "upload_run_at"))
+    try:
+        hours = float(get_setting(db, "upload_run_window_hours") or 0)
+    except (TypeError, ValueError):
+        hours = 0.0
+    # A zero or a typo must mean the harmless thing (uploads carry on), not
+    # "never upload again" — the `daily_limit` lesson.
+    if not at or hours <= 0:
+        return out
+
+    local = to_local(now).replace(tzinfo=None)
+    day = local.date()
+    if (local.hour, local.minute) < at:
+        day = day - timedelta(days=1)
+    period_start = utc_start_of_local_day(day) + timedelta(hours=at[0], minutes=at[1])
+
+    out.update(on=True, at=f"{at[0]:02d}:{at[1]:02d}",
+               next_at=period_start + timedelta(days=1))
+    opened = account.run_opened_at
+    if opened is None or opened < period_start:
+        out.update(open=True, opens_now=True)
+        return out
+    closes = opened + timedelta(hours=hours)
+    out.update(opened_at=opened, closes_at=closes, open=now < closes)
+    return out
+
+
 def account_quota(db: Session, account: UploadAccount, *,
                   now: Optional[datetime] = None) -> dict[str, int]:
     used = uploads_last_24h(db, account.id, now=now)
@@ -3942,6 +4030,18 @@ def claim_upload_batch(
         if not account_is_available(account):
             continue
 
+        # ── ONE DAILY RUN (v308) ─────────────────────────────────────────
+        # BEFORE the quota check on purpose: the window must open on the
+        # node's first ask even when the account has no room yet, or one
+        # late catch-up would move every later day's run (see
+        # `upload_run_state`).
+        run = upload_run_state(db, account)
+        if run["on"]:
+            if run["opens_now"]:
+                account.run_opened_at = datetime.utcnow()
+            elif not run["open"]:
+                continue
+
         quota = account_quota(db, account)
         if quota["remaining"] <= 0:
             continue
@@ -4004,6 +4104,15 @@ def claim_upload_batch(
         batch_size = limit or per_turn
         take = min(batch_size, quota["remaining"])
         max_attempts = int(get_setting(db, "upload_max_attempts", project=project))
+        retry_ready = sa_true()
+        if run["on"]:
+            wait_min = float(get_setting(db, "upload_retry_after_min") or 0)
+            if wait_min > 0:
+                retry_ready = or_(
+                    UploadTracking.status == "pending",
+                    UploadTracking.failed_at.is_(None),
+                    UploadTracking.failed_at
+                        <= datetime.utcnow() - timedelta(minutes=wait_min))
 
         rows = (
             db.query(UploadTracking, SavedPoster, MasterTitle, ProcessedImage)
@@ -4022,6 +4131,9 @@ def claim_upload_batch(
                       UploadTracking.project_id == project.id,
                       UploadTracking.status.in_(("pending", "failed")),
                       UploadTracking.attempts < max_attempts,
+                      # With the daily run on, a failure waits before its
+                      # retry (owner: "wait an hour then retry those").
+                      retry_ready,
                       SavedPoster.deleted_at.is_(None),
                       # UNUSABLE MEANS NOT LISTED (v287). Marking a poster
                       # unusable changes the poster, not its approved
@@ -4244,6 +4356,7 @@ def report_upload_failure(
 
     tracking.status = "failed"
     tracking.attempts = (tracking.attempts or 0) + 1
+    tracking.failed_at = datetime.utcnow()       # the retry waits from here (v308)
     tracking.last_error = (error or "")[:4000]
     tracking.claimed_at = None
     tracking.claimed_by = None

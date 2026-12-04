@@ -115,6 +115,31 @@ ok(f.get("unusable") == 1, f"the funnel counts unusable pictures ({f.get('unusab
 ok(P.recompute_title_status(db, tu) == "unusable",
    f"a title whose only picture is unusable reads unusable ({tu.pipeline_status})")
 
+# ── A REFUSAL CLEARS ONCE A LATER BATCH OF ITS STEP IS TAKEN (v307) ────────
+# 2026-12-04: the owner topped up, the next batch went through, and the card
+# still read STOPPED for up to an hour (it lasted 2 hours whatever happened).
+import json
+_real_project = PA._project
+PA._project = lambda request, admin, db, explicit=None: proj
+adm = M.User(username="adm", password_hash="x", role="admin"); db.add(adm); db.flush()
+def card_shown():
+    d = json.loads(PA.api_attention(None, project_id=None, limit=50, admin=adm, db=db).body)
+    return any(f["key"] == "batch_refused" for f in d["findings"])
+before = P.attention_count(db, proj)
+ok(card_shown(), "positive control: the refusal shows on Needs Attention")
+db.add(M.AIBatch(project_id=proj.id, stage=1, status="validating",
+                 created_at=datetime.utcnow())); db.commit()
+ok(card_shown() and P.attention_count(db, proj) == before,
+   "a later batch of the OTHER step does not clear it")
+db.add(M.AIBatch(project_id=proj.id, stage=2, status="send_failed",
+                 error="[refused] no credit", created_at=datetime.utcnow())); db.commit()
+ok(card_shown(), "a later refusal of the same step keeps it")
+db.add(M.AIBatch(project_id=proj.id, stage=2, status="validating",
+                 created_at=datetime.utcnow())); db.commit()
+ok(not card_shown(), "a later step-2 batch taken by OpenAI clears the card")
+ok(P.attention_count(db, proj) == before - 1, "and the badge drops by one with it")
+PA._project = _real_project
+
 # ── SABOTAGE ──────────────────────────────────────────────────────────────
 print("\n  sabotage — the count without the step-2 line")
 src = inspect.getsource(P.attention_count)

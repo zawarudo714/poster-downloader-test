@@ -4966,12 +4966,8 @@ def attention_count(db: Session, project: Project) -> int:
                                SavedPoster.deleted_at.is_(None))
                        .scalar() or 0)
     # One line on that page however many pictures it held, so one here.
-    batch_refused = 1 if (db.query(AIBatch.id)
-                            .filter(AIBatch.project_id == project.id,
-                                    AIBatch.status == "send_failed",
-                                    AIBatch.error.like("[refused]%"),
-                                    AIBatch.created_at >= now - timedelta(hours=2))
-                            .first()) else 0
+    from .ai_batches import open_refusal
+    batch_refused = 1 if open_refusal(db, project) is not None else 0
     return (failed_painting + stalled_painting + failed_upload + stalled_upload
             + step2_gave_up + batch_refused)
 

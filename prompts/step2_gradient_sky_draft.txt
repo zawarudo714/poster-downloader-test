@@ -1,0 +1,11 @@
+Keep the same composition, layout and image elements. Transform the existing scene into a minimalist mid-century travel poster using flat vector graphics, stark silhouettes, and a limited retro color palette with zero gradients, except in the sky.
+
+Text: Keep the exact same words, spelling and position of all text. Render all letters with sharp, crisp vector edges while strictly preserving any original architectural flourishes or custom illustrative shapes embedded in the typography. Remove only the grunge textures and gradients to match the stark, flat aesthetic. You may change the text colors to a strong, vivid, solid color palette taken from the image, to best complement the main subject.
+
+Water: Keep the water detailed, drawn as flat shapes in two or three solid colors.
+
+Sky: The sky is the one exception to the flat style: a smooth, clean vertical gradient in strong, vivid original sky hues, deepest at the top and fading evenly to a lighter tone just above the horizon. No banding, no texture, no clouds.
+
+Structures: In the foreground and middle ground, merge small shapes into larger ones. Always keep distant background landmasses as they are, with the things on them drawn in detail. Never add new buildings, skylines, or landmarks.
+
+Details: Replace tiny windows and street clutter with minimal flat color blocks. Remove all clouds, country flags, and flagpoles.

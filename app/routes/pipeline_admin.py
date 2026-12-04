@@ -3104,13 +3104,9 @@ def api_attention(
     # Shown as one STOP line: a refused send means every picture is waiting
     # for the same fix (no credit, a wrong key, a model OpenAI will not
     # batch). The pictures are already back in the queue; nothing was spent.
-    from ..models import AIBatch
-    refused = (db.query(AIBatch)
-                 .filter(AIBatch.project_id == project.id,
-                         AIBatch.status == "send_failed",
-                         AIBatch.error.like("[refused]%"),
-                         AIBatch.created_at >= now - timedelta(hours=2))
-                 .order_by(AIBatch.id.desc()).first())
+    # Gone as soon as a later batch of that step is taken (v307).
+    from ..ai_batches import open_refusal
+    refused = open_refusal(db, project)
     if refused is not None:
         findings.append(_attention_finding(
             "batch_refused",

@@ -283,6 +283,39 @@ def _recently_refused(db: Session, project, stage: int) -> bool:
                 and last.created_at > datetime.utcnow() - timedelta(hours=1))
 
 
+# What a later batch's status must NOT be to prove OpenAI takes batches again.
+_NOT_TAKEN = ("send_failed", "sending")
+
+
+def open_refusal(db: Session, project):
+    """
+    The refused batch Needs Attention still has to show, or None. ONE
+    spelling, read by the page's card and by its badge (`attention_count`).
+
+    A refusal is shown for 2 hours, but only until a LATER batch of the same
+    step is taken by OpenAI: that later batch proves the cause (no credit, a
+    wrong key) is fixed. Before v307 the card stayed the full 2 hours, so it
+    still read STOPPED an hour after the owner had topped up and the next
+    batch had gone through (2026-12-04).
+    """
+    from .models import AIBatch
+    refused = (db.query(AIBatch)
+                 .filter(AIBatch.project_id == project.id,
+                         AIBatch.status == "send_failed",
+                         AIBatch.error.like("[refused]%"),
+                         AIBatch.created_at >= datetime.utcnow() - timedelta(hours=2))
+                 .order_by(AIBatch.id.desc()).first())
+    if refused is None:
+        return None
+    taken_since = (db.query(AIBatch.id)
+                     .filter(AIBatch.project_id == project.id,
+                             AIBatch.stage == refused.stage,
+                             AIBatch.id > refused.id,
+                             AIBatch.status.notin_(_NOT_TAKEN))
+                     .first())
+    return None if taken_since else refused
+
+
 def send_due(db: Session, project) -> bool:
     """
     Send everything waiting, if a send is due. Returns True if anything went.

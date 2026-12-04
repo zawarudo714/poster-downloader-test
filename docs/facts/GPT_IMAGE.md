@@ -12,6 +12,14 @@ which is why the rest is worth writing down at all. Confirm before acting.
   omitted parameter is therefore NOT the same as the playground's setting.
   This is the general trap OpenAI's own troubleshooting note describes, and
   the only concrete mismatch found so far between the two surfaces.
+* **A bigger worker picture costs a little more to paint, up to about 2 MP.**
+  `MEASURED 2026-12-03` on 290 live step-1 batch answers since 2026-11-01
+  (OpenAI's own `image_tokens`, style picture included): median image input
+  2,225 tokens under 0.5 MP, 2,289 at 0.5-1 MP, 2,792 at 1-2 MP, then flat at
+  about 3,025 from 2 MP up to 8 MP+ (the model scales big inputs down
+  itself). Median cost per painting $0.0140 under 0.5 MP against $0.0171 at
+  2 MP+. Step 1 sends the worker's file as saved (`gpt_images._part`); only
+  step 2 is capped (`STEP2_MAX_EDGE`).
 * **`input_fidelity` must be OMITTED.** gpt-image-2 always works at high
   fidelity and refuses the request if the parameter is present. It also
   cannot explain any difference between surfaces, because both are high.

@@ -3072,7 +3072,9 @@ def check_click_targets_do_not_swallow_controls() -> None:
     # rather than listed here — anything the scripts reach for with `closest`
     # and then act on. Kept to the zoom family on purpose: `data-action` marks
     # the buttons themselves, which are supposed to be clickable.
-    hooks = {"data-zoom-open"}
+    # `data-zoom-open` left with the compare overlay in v309; the middle-click
+    # zoom's `data-zoomable` took its place and must sit on the <img> itself.
+    hooks = {"data-zoom-open", "data-zoomable"}
 
     bad: list[tuple[str, int, str]] = []
 

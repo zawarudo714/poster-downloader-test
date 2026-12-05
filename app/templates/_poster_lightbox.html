@@ -5,10 +5,20 @@
    BOUND only where the page's own script does so (admin.js). #}
 <div id="ib-lightbox" class="lightbox" hidden>
   <div class="lightbox-bg" data-lightbox-close></div>
-  <div class="lightbox-card">
+  <div class="lightbox-card" data-zoom-area>
     <button class="lightbox-close" data-lightbox-close aria-label="Close">×</button>
     <div class="lightbox-titlebar">
       <span class="lightbox-title" id="ib-lb-title"></span>
+      {# RENAME (v309): the pencil turns the name into a box. Enter saves,
+         Esc cancels. The rules (what changes, what is refused) are in
+         app/title_rename.py. #}
+      <button type="button" class="lb-rename-btn" id="ib-lb-rename" hidden
+              title="Change this title's name. The new name is used for the painting and on FineArtAmerica.">✎</button>
+      <span class="lb-rename-box" id="ib-lb-rename-box" hidden>
+        <input type="text" id="ib-lb-rename-input" maxlength="100" aria-label="New name">
+        <button type="button" class="btn btn-accent btn-tiny" id="ib-lb-rename-save">SAVE NAME</button>
+        <button type="button" class="btn btn-ghost btn-tiny" id="ib-lb-rename-cancel">CANCEL</button>
+      </span>
       <span id="ib-lb-kind"></span>
       <span class="muted mono" id="ib-lb-pos"></span>
       {# QUICK NOTE buttons — one per line of the `flag_quick_notes`
@@ -19,7 +29,8 @@
             aria-label="Previous title" title="Previous (←)">‹</button>
     <button class="lightbox-arrow lightbox-arrow-next" id="ib-lb-next"
             aria-label="Next title" title="Next (→)">›</button>
-    <img id="ib-lb-img" alt="">
+    {# Middle-click zooms where the mouse is (image_zoom.js, v309). #}
+    <img id="ib-lb-img" alt="" data-zoomable>
     <div class="lightbox-pills" id="ib-lb-pills"></div>
     <div class="lightbox-meta mono" id="ib-lb-meta"></div>
     <div class="lightbox-flag" id="ib-lb-flag" hidden>

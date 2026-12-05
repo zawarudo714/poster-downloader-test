@@ -5,6 +5,21 @@ A replaced decision stays here, marked SUPERSEDED, never deleted.
 Older decisions are tagged `DECIDED <date>` where they apply (in the docs and
 in `AUDIT.md`); search for `DECIDED` to find them.
 
+- 2026-12-05 · RENAME, ZOOM, NEW REVIEW ORDER (built v309):
+  (1) a pencil beside the name in Worker Images' zoom renames the title.
+  `title` and the FineArtAmerica name change (where the listing name is the
+  title or contains it); the worker's search words and every folder and file
+  keep their old names. Refused for a title already on FineArtAmerica, a
+  name another title of the project has, one FAA would refuse or cut.
+  (2) Middle-click zooms any picture in that zoom and on Approve Artwork at
+  the mouse (2x to 4x first, wheel 1x-8x, left-drag moves, Esc or another
+  middle-click ends); the browser's middle-button autoscroll is off there.
+  (3) Approve Artwork's full-screen compare (Z, click on a picture) is gone;
+  with step 2 the card reads STEP 1 | WORKER PHOTO | STEP 2 · owner's asks
+  and answers 2026-12-05 ("and preserve would not look aesthetic", "i dont
+  use it", "hold and drag") · `app/title_rename.py`,
+  `app/static/js/image_zoom.js`, `tools/test_title_rename.py`
+
 - 2026-12-04 · ONE DAILY UPLOAD RUN (built v308): new uploads are handed out
   only in a window that opens at 03:00 Nairobi (`upload_run_at`) on the
   node's first ask and stays open 6 hours (`upload_run_window_hours`); if the

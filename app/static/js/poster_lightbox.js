@@ -242,7 +242,12 @@
     if (kindEl) kindEl.innerHTML = window.SubjectKind ? window.SubjectKind.chip(t.kind) : '';
     renderPos(p);
 
+    // RENAME: the pencil where the page allows it; a half-typed name is
+    // dropped when the zoom moves to another picture.
+    endRename();
+
     const lbImg = $id('ib-lb-img');
+    if (window.PDZoom) window.PDZoom.reset();
     lbImg.src = fileUrl(p);
     lbImg.alt = p.filename || '';
     const dims = (p.image_width && p.image_height) ? ` · ${p.image_width}×${p.image_height}` : '';
@@ -349,7 +354,69 @@
     if (opts && opts.onOpen) opts.onOpen(t, p);
   }
 
+  // ── RENAME A TITLE (v309) ─────────────────────────────────────────────
+  // The pencil beside the name turns it into a box. The server decides
+  // what changes and what is refused (app/title_rename.py) and answers
+  // with the title half of the zoom's data, which replaces ours in place,
+  // so the grid behind the zoom shows the new name too (opts.onRenamed).
+  function endRename() {
+    const box = $id('ib-lb-rename-box');
+    if (!box) return;
+    box.hidden = true;
+    const nameEl = $id('ib-lb-title');
+    if (nameEl) nameEl.hidden = false;
+    const btn = $id('ib-lb-rename');
+    const f = (opts && opts.features) || {};
+    if (btn) btn.hidden = !(f.rename && current && current.master.master_id);
+  }
+
+  function startRename() {
+    if (!current) return;
+    const box = $id('ib-lb-rename-box'), input = $id('ib-lb-rename-input');
+    if (!box || !input) return;
+    $id('ib-lb-title').hidden = true;
+    $id('ib-lb-rename').hidden = true;
+    box.hidden = false;
+    input.value = current.master.title || '';
+    input.focus();
+    input.select();
+  }
+
+  async function saveRename() {
+    if (!current) return;
+    const t = current.master, p = current.poster;
+    const input = $id('ib-lb-rename-input'), save = $id('ib-lb-rename-save');
+    const name = (input.value || '').replace(/\s+/g, ' ').trim();
+    if (!name || name === t.title) { endRename(); return; }
+    save.disabled = true;
+    try {
+      const r = await fetch(`/admin/title/${t.master_id}/rename`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: name }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        alert(d.detail || ('The name was not changed: ' + r.status));
+        input.focus();
+        return;
+      }
+      Object.assign(t, d.master || { title: d.title });
+      if (current && current.poster.poster_id === p.poster_id) open(t, p);
+      if (opts && opts.onRenamed) opts.onRenamed(t);
+      if (window.toast) {
+        window.toast(`Renamed to "${d.title}".`
+          + (d.marketplace_title && d.marketplace_title !== d.title
+            ? ` FineArtAmerica name: "${d.marketplace_title}".` : ''));
+      }
+    } finally {
+      save.disabled = false;
+    }
+  }
+
   function close() {
+    endRename();
+    if (window.PDZoom) window.PDZoom.reset();
     const lightbox = $id('ib-lightbox');
     if (lightbox) lightbox.hidden = true;
     current = null;
@@ -389,6 +456,23 @@
     }
 
     loadQuickNotes();
+
+    const renameBtn = $id('ib-lb-rename');
+    if (renameBtn) renameBtn.addEventListener('click', startRename);
+    const renameSave = $id('ib-lb-rename-save');
+    if (renameSave) renameSave.addEventListener('click', saveRename);
+    const renameCancel = $id('ib-lb-rename-cancel');
+    if (renameCancel) renameCancel.addEventListener('click', endRename);
+    const renameInput = $id('ib-lb-rename-input');
+    if (renameInput) {
+      // Enter saves, Esc cancels. Stopped here so the zoom's own Esc
+      // (close) and arrow keys never act on a key typed into the name.
+      renameInput.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') { e.preventDefault(); saveRename(); }
+        if (e.key === 'Escape') { e.preventDefault(); endRename(); }
+      });
+    }
 
     // CHECK GOOGLE — through the admin add-on when it is installed (one tab
     // that then follows the zoom), otherwise a plain new tab. See above.

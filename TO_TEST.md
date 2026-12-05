@@ -1512,6 +1512,18 @@ delete it there by hand.
 - Settings → Upload: the four new boxes should be there, "Upload once a day"
   ticked, 03:00, 6 hours, 60 minutes.
 
+## 126. RENAME A TITLE, MIDDLE-CLICK ZOOM, NEW REVIEW ORDER — v309
+
+- Worker Images → open a picture: a ✎ sits beside the name. Press it, type
+  "New River Gorge National Park", press Enter. The name should change in
+  the zoom and on the grid behind it.
+- Middle-click the picture: it zooms where the mouse is. The wheel zooms in
+  and out; holding the left button drags it; Esc or another middle-click
+  ends it. The page behind should not scroll.
+- Approve Artwork: the order is STEP 1 | worker photo | STEP 2. Clicking a
+  picture opens nothing; middle-click zooms it. Pressing KEEP while zoomed
+  keeps the zoom.
+
 ## NOT ON THIS LIST, ON PURPOSE
 
 **Re-importing the catalogue.** No longer needed at all — corrected

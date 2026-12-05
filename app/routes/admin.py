@@ -2293,6 +2293,32 @@ def admin_toggle_reviewed(
                          "pulled_back": pulled_back})
 
 
+@router.post("/title/{master_id}/rename")
+def admin_rename_title(
+    master_id: int,
+    payload: dict = Body(...),
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """The pencil beside the name in the zoom (v309). Rules: app/title_rename.py.
+    Answers with the title half of the zoom's data, so the screen redraws
+    from the same spelling every other open uses."""
+    from ..title_rename import RenameRefused, rename_title
+    from ..pipeline import project_for_title
+    mt =db.query(MasterTitle).filter_by(id=master_id).first()
+    if mt is None:
+        raise HTTPException(404, "That title no longer exists.")
+    try:
+        done = rename_title(db, mt, payload.get("title") or "")
+    except RenameRefused as e:
+        raise HTTPException(400, str(e))
+    log_activity(db, user=admin, action="title_rename", target_type="master_title",
+                 target_id=mt.id, details=done)
+    db.commit()
+    return JSONResponse({"ok": True, **done,
+                         "master": _zoom_master_payload(db, mt, project_for_title(db, mt))})
+
+
 @router.post("/title/{master_id}/retire")
 def admin_retire_title(
     master_id: int,

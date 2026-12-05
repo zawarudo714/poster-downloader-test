@@ -74,7 +74,7 @@
     a network round trip per keypress would make it feel broken, and it lets
     you change your mind about something three titles back.
   #}
-  <section class="panel" data-review-stage hidden>
+  <section class="panel" data-review-stage data-zoom-area hidden>
     <div class="panel-head">
       <span>REVIEWING <span class="mono" data-review-range></span></span>
       <span class="filter-row" style="gap:8px">
@@ -149,11 +149,12 @@
         <span class="mono">Shift+E</span> for the bottom colour ·
         <span class="mono">B</span> signature white/black ·
         <span class="mono">V</span> or a number pick a generation ·
-        <span class="mono">Z</span> big view ·
         <span class="mono">&larr; &rarr;</span> move ·
         <span class="mono">*</span> next design not marked ·
         <span class="mono">Esc</span> back.
-        Every one of these works in the big view too.
+        <br><span class="mono">Middle-click</span> a picture to zoom it where the mouse is;
+        the mouse wheel zooms in and out, holding the left button drags it,
+        and another middle-click or <span class="mono">Esc</span> ends the zoom.
       </p>
 
       <div class="review-commit">
@@ -165,42 +166,6 @@
     </div>
   </section>
 
-</div>
-
-{# Full-screen compare: the worker's photograph and the finished poster side
-   by side at reading size, arrow keys stepping through titles without
-   leaving the overlay. Click either image on the review card to open it.
-
-   The colour controls and the generation picker are repeated HERE, filled in
-   by the script. Until 2026-09-09 they lived only on the card while the only
-   place the colour could actually be judged was this overlay, so changing a
-   colour meant closing the overlay, changing it, and opening it again. The
-   card now previews the colour correctly AND these controls exist in both
-   places, so neither view is the crippled one. #}
-<div class="review-zoom" data-review-zoom hidden>
-  <div class="review-zoom-head">
-    <span class="review-zoom-title" data-zoom-title></span>
-    <span class="muted mono" data-zoom-pos></span>
-    <span class="review-img-state" data-zoom-state></span>
-    <span style="margin-left:auto" class="filter-row">
-      <span class="muted"><span data-key-label="rerun">7</span> rerun · <span data-key-label="step2">3</span> redo step 2 · <span data-key-label="photoshop">8</span> leave for Photoshop · <span data-key-label="keep">9</span> keep · U unusable · B signature colour · V generation · ← → move · Esc closes</span>
-      <button class="btn btn-ghost btn-tiny" data-action="zoom-close">CLOSE</button>
-    </span>
-  </div>
-  <div class="review-zoom-body">
-    <div class="review-zoom-cell">
-      {# The source word ("found on Google") rides on the same label; the
-         span stays empty for saves that predate the recording. #}
-      <span class="zoom-label">WHAT THE WORKER FOUND
-        <span class="img-source-word" data-zoom-imgsource></span></span>
-      <img data-zoom-source alt="">
-    </div>
-    <div class="review-zoom-cell">
-      <span class="zoom-label">THE FINISHED ARTWORK</span>
-      <span class="review-zoom-canvas" data-zoom-canvas data-canvas><img data-zoom-poster data-poster-img crossorigin="anonymous" alt=""><span class="sig-layer" data-sig-layer><img class="sig-mark" data-zoom-sig alt="" draggable="false" hidden></span></span>
-    </div>
-  </div>
-  <div class="review-zoom-controls" data-zoom-controls></div>
 </div>
 
 {# The Photopea overlay — a third-party editor in an iframe. The picture
@@ -233,5 +198,6 @@
 {# Subject drawings, shared with the worker page — loaded before the page
    script, which reads window.SubjectKind when it shows each title. #}
 <script src="/static/js/subject_icons.js?v={{ app_version }}"></script>
+<script src="/static/js/image_zoom.js?v={{ app_version }}"></script>
 <script src="/static/js/admin_review_images.js?v={{ app_version }}"></script>
 {% endblock %}

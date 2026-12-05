@@ -713,7 +713,11 @@
       reviewKey: () => keepKey,
       flag: true,
       retire: true,
+      // The pencil beside the name (v309, app/title_rename.py).
+      rename: true,
     },
+    // The renamed title object is the gallery's own, so a redraw shows it.
+    onRenamed: () => renderGallery(),
   });
   const openLightbox  = (t, p) => LB.open(t, p);
   const closeLightbox = () => LB.close();

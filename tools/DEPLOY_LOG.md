@@ -15,6 +15,7 @@ cost far more to read, answer a different question, and on a mounted working
 copy `git status` cannot refresh its index — it reports stale answers with
 no warning.
 
+- **2026-12-04 12:55** · `[178.105.34.144]` · `7dd32a6f` · v308 · v308: one upload run a day at 03:00 (6 h window, failed uploads retried after 60 min)
 - **2026-12-04 12:30** · `[178.105.34.144]` · `9fa5db36` · v307 · v307: refused-batch warning clears once a later batch of its step is taken
 - **2026-12-03 14:43** · `[178.105.34.144]` · `eb20ad86` · v306 · v306: RE-EDIT a live poster (title search button, RE-EDITS door, live painting, DOWNLOAD, REPLACED ON FAA)
 - **2026-12-01 12:52** · `[178.105.34.144]` · `2a55977b` · v305 · v305: slow pages show in Needs Attention; every deploy times every page
@@ -44,4 +45,3 @@ no warning.
 - **2026-10-29 11:52** · `[178.105.34.144]` · `51c9edcf` · v282 · Approve Artwork shows photo, step 1 painting and step 2 side by side
 - **2026-10-29 11:39** · `[178.105.34.144]` · `c158734f` · v281 · a daily upload limit of 0 is saved as 0
 - **2026-10-29 02:01** · `[178.105.34.144]` · `e557dda2` · v280 · v274–v280: swap count, title keys, payment delete guard, closed titles, last-picture reset, style picture, claim race
-- **2026-10-29 01:19** · `[178.105.34.144]` · `03d2e795` · v273 · v271-v273: redirects checked on picture downloads; deductions settle only what fits; honest Pipeline buttons

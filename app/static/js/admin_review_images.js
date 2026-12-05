@@ -24,13 +24,13 @@
  * picture you had stopped looking at.
  *
  * ══════════════════════════════════════════════════════════════════════════
- * EVERYTHING HAS A KEY, AND THE KEYS WORK IN THE ZOOM TOO
+ * EVERYTHING HAS A KEY
  * ══════════════════════════════════════════════════════════════════════════
  * The owner called the old screen unintuitive: the colour could only be
- * judged in the zoom view, and RERUN was mouse-only. So the colour controls
- * now sit in BOTH places and work the same way in each, and every decision
- * has a single key. The zoom is a bigger look at the same title, never a
- * different mode with different powers.
+ * judged in the zoom view, and RERUN was mouse-only. So every decision has
+ * a single key. The full-screen compare view was removed in v309 (owner:
+ * "i dont use it"); any picture on the card zooms in place with the middle
+ * button instead (image_zoom.js).
  *
  * Previews are 1200px, not the 4000px print files. Two of the latter per
  * screen is ~6 MB; nobody arrow-keys through 250 of those.
@@ -405,7 +405,6 @@
       localStorage.setItem(LAST_SEEN_KEY, JSON.stringify({
         id: Number(t.title_id) || 0,
         door: lastDoor,
-        zoom: zoomOpen,
       }));
     } catch (e) { /* a blocked store must never break the screen */ }
   }
@@ -416,7 +415,7 @@
       if (!raw) return null;
       const v = JSON.parse(raw);
       // v193 stored a bare title id; read it as one with no door memory.
-      if (typeof v === 'number') return { id: v, door: null, zoom: false };
+      if (typeof v === 'number') return { id: v, door: null };
       return (v && v.id) ? v : null;
     } catch (e) { return null; }
   }
@@ -1070,8 +1069,8 @@
     // on this one rather than at the start.
     rememberSeen(t);
 
-    // Three across when a step-2 picture is on screen: photo, painting,
-    // step 2. Every image gets the middle slot then, so the rows line up.
+    // Three across when a step-2 picture is on screen: painting, photo,
+    // step 2. Every image gets three slots then, so the rows line up.
     const three = t.images.some(hasStep2);
     $('[data-review-pair]').classList.toggle('is-three', three);
 
@@ -1112,11 +1111,10 @@
       const source = `
         <figure class="review-img review-img-source">
           <img loading="lazy" src="${img.source_url}" alt=""
-               data-zoom-open="${img.poster_id}"
-               title="Click to compare side by side, full screen">
+               data-zoomable data-zoom-key="src-${img.poster_id}">
           <figcaption>${img.admin_pick
               ? `<span class="status-pill status-admin-pick" title="Your own picture, used in place of the worker’s${img.admin_pick_note ? ' — ' + esc(img.admin_pick_note) : ''}">ADMIN PICK</span> `
-              : ''}<span class="muted mono">${img.admin_pick ? 'your own picture' : 'what the worker found'}${foundVia ? ' · ' : ''}${foundVia ? `<span class="img-source-word">${foundVia}</span>` : ''} · click to enlarge</span></figcaption>
+              : ''}<span class="muted mono">${img.admin_pick ? 'your own picture' : 'what the worker found'}${foundVia ? ' · ' : ''}${foundVia ? `<span class="img-source-word">${foundVia}</span>` : ''} · middle-click to zoom</span></figcaption>
           <div class="review-img-actions">${split ? unusableBtn : ''}${pickBtn}</div>
         </figure>`;
 
@@ -1138,7 +1136,8 @@
         <figure class="review-img review-img-painting">${parent ? `
           <a href="${parent.preview_url}?full=1" target="_blank" rel="noopener"
              title="Open the painting full size in a new tab">
-            <img loading="lazy" src="${parent.preview_url}" alt=""></a>
+            <img loading="lazy" src="${parent.preview_url}" alt=""
+                 data-zoomable data-zoom-key="paint-${img.poster_id}"></a>
           <figcaption>
             <span class="mono">${esc(parent.filename)}</span>
             <span class="muted mono">${esc(versionLabel(parent))} · ${behind
@@ -1149,14 +1148,15 @@
           ${split ? `<div class="review-img-actions">${repaintBtn}</div>` : ''}
         </figure>`;
 
+      // STEP 1 | WORKER'S PHOTO | STEP 2 when there are three (owner,
+      // 2026-12-05, v309): the photo sits beside step 2, the picture it is
+      // judged against. Buttons travel with their picture.
       return `
-        ${source}
-        ${painting}
+        ${three ? painting + source : source}
         <figure class="review-img ${state ? 'is-' + state : ''}" data-pid="${v.processed_id}">
-            <span class="review-canvas" data-canvas data-pid="${v.processed_id}"
-                  data-zoom-open="${img.poster_id}"
-                  title="Click to compare side by side, full screen">
+            <span class="review-canvas" data-canvas data-pid="${v.processed_id}">
               <img loading="lazy" src="${shown}" alt="" data-poster-img
+                   data-zoomable data-zoom-key="art-${img.poster_id}"
                    data-pid="${v.processed_id}" crossorigin="anonymous"
                    style="${esc(bgStyle(bg))}">
               <span class="sig-layer" data-sig-layer data-pid="${v.processed_id}"
@@ -1203,7 +1203,9 @@
       if (v.signature) paintSig(v.processed_id);
     });
     updateTally();
-    if (zoomOpen) syncZoom();
+    // A picture zoomed with the middle button stays zoomed through the
+    // redraw a mark or a colour change makes (image_zoom.js).
+    if (window.PDZoom) window.PDZoom.restore();
     // Lock stepping until this title's poster is on screen — see move().
     armAdvanceGate();
   }
@@ -1628,7 +1630,6 @@
     if (at < index && window.toast) window.toast('Back to the start of the batch.');
     index = at;
     render();
-    if (zoomOpen) syncZoom();
   }
 
   // The counter is editable: type a design number, press Enter (or click
@@ -1647,89 +1648,6 @@
       // Enter commits; blurring fires the change handler above once.
       if (e.key === 'Enter') { e.preventDefault(); jumpBox.blur(); }
     });
-  }
-
-  // ── The compare overlay ──────────────────────────────────────────────
-  // Both pictures at reading size, side by side, with the PLACE named at
-  // the top and ← → stepping through titles without closing. The colour
-  // controls and every decision key work here exactly as they do on the
-  // card — the overlay is a bigger look, not a different mode.
-  let zoomOpen = false;
-
-  function syncZoom() {
-    const t = current();
-    if (!t || !t.images.length) { closeZoom(); return; }
-    const img = t.images[0];
-    const v = shownVersion(img);
-    const box = $('[data-review-zoom]');
-    $('[data-zoom-title]').textContent = `${t.external_id ?? '–'}. ${t.title}`;
-    $('[data-zoom-pos]').textContent = `${index + 1} / ${titles.length}`;
-    $('[data-zoom-source]').src = img.source_url;
-    // "found on Google" beside WHAT THE WORKER FOUND; blank for old saves.
-    const zoomSrc = $('[data-zoom-imgsource]');
-    if (zoomSrc) {
-      const word = sourceWord(img.image_source);
-      zoomSrc.textContent = word ? `· ${word}` : '';
-    }
-    const poster = $('[data-zoom-poster]');
-    poster.src = v.can_recolor ? v.master_url : v.preview_url;
-    poster.dataset.pid = v.processed_id;
-    const canvas = $('[data-zoom-canvas]');
-    canvas.dataset.pid = v.processed_id;
-    // The colour goes on the picture, not on this box — see setColor().
-    paintBg(poster, colorFor(v));
-    // Scoped to the overlay. `$` takes ONE argument, so `$(sel, canvas)`
-    // would have quietly returned the first card's layer instead.
-    const zoomLayer = canvas.querySelector('[data-sig-layer]');
-    if (zoomLayer) zoomLayer.dataset.pid = String(v.processed_id);
-    // The big view carries the mark as well, because judging whether a
-    // signature sits well is exactly what a bigger picture is for.
-    const zoomMark = $('[data-zoom-sig]');
-    if (zoomMark) {
-      if (v.signature) {
-        zoomMark.hidden = false;
-        zoomMark.src = v.signature.url;
-        zoomMark.dataset.pid = String(v.processed_id);
-        zoomMark.setAttribute('data-sig-mark', '');
-      } else {
-        zoomMark.hidden = true;
-        zoomMark.removeAttribute('data-sig-mark');
-      }
-    }
-    const mark = markOf(img);
-    $('[data-zoom-state]').textContent = mark ? markWord(mark).toUpperCase() : '';
-    syncZoomControls();
-    box.hidden = false;
-    zoomOpen = true;
-    // AFTER the overlay is shown, never before. A hidden element has no size,
-    // so measuring the poster while `box.hidden` was still true would have
-    // pinned the layer to a zero-sized box and the mark would not appear at
-    // all. This is the same trap as the busy-state exit: the ordering only
-    // matters on the path where everything is working.
-    if (v.signature) paintSig(v.processed_id);
-    fitAllSigLayers();
-    // The memory notes the zoom is open, so an interrupted session
-    // reopens straight into this view.
-    rememberSeen(t);
-  }
-
-  // The zoom's control strip, rebuilt in one place.
-  function syncZoomControls() {
-    const t = current();
-    if (!t || !t.images.length) return;
-    const img = t.images[0];
-    const v = shownVersion(img);
-    $('[data-zoom-controls]').innerHTML =
-      versionBarHtml(img) + colorBarHtml(v, 'zoom') + sigBarHtml(v, 'zoom')
-      + editBarHtml();
-  }
-
-  function closeZoom() {
-    const box = $('[data-review-zoom]');
-    if (box) box.hidden = true;
-    zoomOpen = false;
-    const t = current();
-    if (t) rememberSeen(t);   // the memory notes the zoom is closed again
   }
 
   // ══════════════════════════════════════════════════════════════════════
@@ -2018,22 +1936,10 @@
     }
 
     const el = e.target.closest('[data-action], [data-img-action]');
-    if (!el) {
-      // A click on a PICTURE opens the compare overlay. `data-zoom-open` now
-      // sits on the pictures themselves rather than on the whole card, so
-      // there is no list of things to exclude.
-      //
-      // It used to sit on the card, with `.review-color` and
-      // `.review-versions` named as exceptions. The signature bar was added
-      // later and nobody added it to that list, so every nudge of a slider
-      // threw the overlay open (owner, 2026-09-09). A rule that carries its
-      // own exceptions is one somebody has to remember to extend; deriving
-      // the scope from where the picture actually is cannot rot.
-      //
-      // The eyedropper still wins, because that click is picking a colour.
-      if (e.target.closest('[data-zoom-open]') && !eyedropFor) syncZoom();
-      return;
-    }
+    // A click on a picture no longer opens anything: the full-screen
+    // compare was removed in v309 (owner: "i dont use it"). Pictures zoom
+    // in place with the middle button instead (image_zoom.js).
+    if (!el) return;
 
     const imgAction = el.dataset.imgAction;
     if (imgAction) {
@@ -2075,9 +1981,6 @@
         break;
       case 'review-start':
         await openRange(startEl.value, endEl.value, 'pending');
-        break;
-      case 'zoom-close':
-        closeZoom();
         break;
       case 'variant-delete': {
         if (!confirm('Delete this edited version and its files?\n\n'
@@ -2142,7 +2045,7 @@
       }
       case 'review-exit':
         if (!confirm('Leave without saving? Nothing in this range will be released.')) return;
-        showPicker(true); closeZoom();
+        showPicker(true);
         // A deliberate CLOSE means "show me the picker next time". Only an
         // INTERRUPTED session auto-resumes — that is what lets the memory
         // tell "I chose to leave" from "I was pulled away". The position
@@ -2151,7 +2054,7 @@
         try {
           const seen = readSeen();
           if (seen) {
-            seen.door = null; seen.zoom = false;
+            seen.door = null;
             localStorage.setItem(LAST_SEEN_KEY, JSON.stringify(seen));
           }
         } catch (e) { /* a blocked store must never break the screen */ }
@@ -2164,7 +2067,7 @@
         const bare = unmarkedCount();
         if (bare) {
           const at = firstUnmarkedIndex();
-          if (at >= 0) { index = at; render(); if (zoomOpen) syncZoom(); }
+          if (at >= 0) { index = at; render(); }
           $('[data-review-commit-status]').textContent =
             `not saved — ${bare} picture${bare === 1 ? ' has' : 's have'} no mark yet. `
             + `Showing the first one. Mark each with KEEP, RERUN, UNUSABLE or `
@@ -2198,7 +2101,6 @@
         e.preventDefault();
         return;
       }
-      if (zoomOpen) { closeZoom(); e.preventDefault(); }
       return;
     }
     if (e.key === 'ArrowRight') { move(1);  e.preventDefault(); return; }
@@ -2261,10 +2163,6 @@
       case 'u': decideThisTitle('unusable'); e.preventDefault(); break;
       case 'c': clearTitleMarks();           e.preventDefault(); break;
       case 'v': stepVersion();               e.preventDefault(); break;
-      case 'z':
-        if (zoomOpen) closeZoom(); else syncZoom();
-        e.preventDefault();
-        break;
       case 'b':
         if (t && t.images.length) flipSignature(shownVersion(t.images[0]).processed_id);
         e.preventDefault();
@@ -2439,11 +2337,10 @@
       try {
         const seen = readSeen();
         if (seen) {
-          seen.door = null; seen.zoom = false;
+          seen.door = null;
           localStorage.setItem(LAST_SEEN_KEY, JSON.stringify(seen));
         }
       } catch (e) { /* a blocked store must never break the screen */ }
-      closeZoom();
       showPicker(true);
       await loadDates();
       showCutNoteIfAny();   // hides the banner now that the save completed
@@ -2477,7 +2374,7 @@
   // ── COMING BACK WALKS STRAIGHT BACK IN ───────────────────────────────
   // If the last visit ended mid-review — the page was left without
   // pressing CLOSE — opening this screen returns through the same door,
-  // lands on the remembered design, and reopens the zoom if it was open.
+  // and lands on the remembered design.
   // A deliberate CLOSE (or a finished save) cleared the door, so after
   // either of those the picker opens normally. That split is what lets
   // remembered state tell "I chose the picker" from "I was pulled away".
@@ -2487,8 +2384,6 @@
     const seen = readSeen();
     if (!seen || !seen.door) return;
     const door = seen.door;
-    const ok = await openRange(door.start, door.end, door.status,
-                               { quiet: true });
-    if (ok && seen.zoom) syncZoom();
+    await openRange(door.start, door.end, door.status, { quiet: true });
   })();
 })();

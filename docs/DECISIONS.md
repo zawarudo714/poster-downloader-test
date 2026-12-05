@@ -5,6 +5,12 @@ A replaced decision stays here, marked SUPERSEDED, never deleted.
 Older decisions are tagged `DECIDED <date>` where they apply (in the docs and
 in `AUDIT.md`); search for `DECIDED` to find them.
 
+- 2026-12-05 · The daily upload run's window is opened by the node's first
+  "how much room" question of the period too, and outside the window that
+  answer is 0 (v311). v308 opened it only on a request for uploads, which
+  the node never sends with no room, so a full morning moved the run to
+  the afternoon for good · found live, Sat 5 Dec · `pipeline_api.upload_quota`
+
 - 2026-12-05 · A QUICK NOTE button types its note into the zoom's comment
   box only if that note is not already there (whole comma-separated part,
   any case) (v310) · owner: double clicks by mistake typed it twice "which

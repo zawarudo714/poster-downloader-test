@@ -443,6 +443,21 @@ def upload_quota(
     out = []
     for account in query.all():
         quota = P.account_quota(db, account)
+        # THE DAILY RUN LIVES HERE TOO (v311). The node asks this first and
+        # only asks /upload/claim when `remaining` is above 0. In v308 only
+        # the claim opened the day's window, so a morning that began with no
+        # room never opened it at 03:00; it opened when room came back in
+        # the afternoon, and every later day would start that late too
+        # (found 2026-12-05: nothing opened at 03:00, 100 used since Fri
+        # 12:45). So the first ask of the period opens the window here,
+        # room or not, and outside the window the answer is 0 room.
+        if P.account_is_available(account):
+            run = P.upload_run_state(db, account)
+            if run["on"]:
+                if run["opens_now"]:
+                    account.run_opened_at = datetime.utcnow()
+                elif not run["open"]:
+                    quota = dict(quota, remaining=0)
         out.append({
             "account_id": account.id,
             "name": account.name,

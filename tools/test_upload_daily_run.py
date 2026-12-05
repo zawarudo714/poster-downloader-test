@@ -146,6 +146,34 @@ db.refresh(acc)
 ok(acc.run_opened_at is not None,
    "but the run still opens on the node's ask, so a late day cannot move every later day")
 
+# ── THE NODE'S OWN ORDER OF ASKS (v311) ───────────────────────────────────
+# The node asks /upload/quota first and asks /upload/claim only when
+# `remaining` is above 0. The checks above call the claim directly, which is
+# why v308 passed while a morning with no room never opened its window
+# (found live 2026-12-05). These go through the quota answer the node reads.
+import json as _json
+from app.routes import pipeline_api as PAPI
+PAPI._has_capability = lambda node, cap: True
+def node_quota():
+    r = PAPI.upload_quota({"account_id": acc.id}, node=None, db=db)
+    return _json.loads(r.body)["accounts"][0]
+acc.run_opened_at = None; db.commit()
+q = node_quota(); db.refresh(acc)
+ok(q["remaining"] == 0 and acc.run_opened_at is not None,
+   "no room at the start time: the node's room question still opens the day's window")
+for t in full: t.uploaded_at = datetime.utcnow() - timedelta(hours=25)
+db.commit()
+ok(node_quota()["remaining"] > 0, "room comes back inside the window: the node is told it may go")
+acc.run_opened_at = datetime.utcnow() - timedelta(hours=1, minutes=30); db.commit()
+setting("upload_run_window_hours", 1)
+q = node_quota()
+ok(q["remaining"] == 0, f"room but the window closed: the node is told 0 and keeps Chrome shut ({q['remaining']})")
+setting("upload_run_window_hours", 6)
+ok(node_quota()["remaining"] > 0, "positive control: the same room inside a 6-hour window is room")
+setting("upload_run_enabled", False)
+ok(node_quota()["remaining"] > 0, "daily run switched off: room is room, as before")
+setting("upload_run_enabled", True)
+
 # ── THE SCREEN ────────────────────────────────────────────────────────────
 from app.routes import pipeline_admin as PA
 shown = PA._run_for_screen(P.upload_run_state(db, acc))

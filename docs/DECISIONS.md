@@ -5,6 +5,20 @@ A replaced decision stays here, marked SUPERSEDED, never deleted.
 Older decisions are tagged `DECIDED <date>` where they apply (in the docs and
 in `AUDIT.md`); search for `DECIDED` to find them.
 
+- 2026-12-05 · A QUICK NOTE button types its note into the zoom's comment
+  box only if that note is not already there (whole comma-separated part,
+  any case) (v310) · owner: double clicks by mistake typed it twice "which
+  happens alot" · `poster_lightbox.js` `loadQuickNotes`,
+  `tools/test_quick_note_once.py`
+
+- 2026-12-05 · ENDLESS SIGN-IN (built v310): the sign-in cookie lasts 400
+  days (Chrome's longest) and every answer to a signed-in browser sets it
+  again, so a browser used once in 400 days never signs out. It was 14 days
+  from sign-in, never renewed. A switched-off or removed user is still
+  refused on every request; changing SESSION_SECRET signs everyone out ·
+  owner: "make it endless sign in" · `main.renew_sign_in`,
+  `tools/test_endless_sign_in.py`
+
 - 2026-12-05 · RENAME, ZOOM, NEW REVIEW ORDER (built v309):
   (1) a pencil beside the name in Worker Images' zoom renames the title.
   `title` and the FineArtAmerica name change (where the listing name is the
@@ -12,7 +26,8 @@ in `AUDIT.md`); search for `DECIDED` to find them.
   keep their old names. Refused for a title already on FineArtAmerica, a
   name another title of the project has, one FAA would refuse or cut.
   (2) Middle-click zooms any picture in that zoom and on Approve Artwork at
-  the mouse (2x to 4x first, wheel 1x-8x, left-drag moves, Esc or another
+  the mouse (middle-click only switches it on, owner 2026-12-05: the wheel
+  zooms 1x-8x, left-drag moves, Esc or another
   middle-click ends); the browser's middle-button autoscroll is off there.
   (3) Approve Artwork's full-screen compare (Z, click on a picture) is gone;
   with step 2 the card reads STEP 1 | WORKER PHOTO | STEP 2 · owner's asks

@@ -1517,12 +1517,19 @@ delete it there by hand.
 - Worker Images → open a picture: a ✎ sits beside the name. Press it, type
   "New River Gorge National Park", press Enter. The name should change in
   the zoom and on the grid behind it.
-- Middle-click the picture: it zooms where the mouse is. The wheel zooms in
-  and out; holding the left button drags it; Esc or another middle-click
+- Middle-click the picture: zoom switches on but the picture stays the same
+  size (v310). The wheel then zooms in and out at the mouse; holding the left button drags it; Esc or another middle-click
   ends it. The page behind should not scroll.
 - Approve Artwork: the order is STEP 1 | worker photo | STEP 2. Clicking a
   picture opens nothing; middle-click zooms it. Pressing KEEP while zoomed
   keeps the zoom.
+
+## 127. ENDLESS SIGN-IN, QUICK NOTES ONCE — v310
+
+- Stay signed in: you should not see the sign-in page again on this
+  computer or in the browser pane, as long as you use the site.
+- In the Worker Images zoom, double-click GENERIC: the comment box should
+  read "GENERIC" once.
 
 ## NOT ON THIS LIST, ON PURPOSE
 

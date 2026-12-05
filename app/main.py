@@ -13,7 +13,8 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from .config import APP_DIR, APP_VERSION
+from .config import APP_DIR, APP_VERSION, SESSION_COOKIE_NAME
+from .auth import read_session_cookie, set_session
 from .db import init_db
 from .routes import admin as admin_routes
 from .routes import earnings_admin as earnings_routes
@@ -144,6 +145,41 @@ async def no_cache_dynamic(request: Request, call_next):
     # Garbage-collect leftover env cookies from older deployments.
     if request.cookies.get("pd_env"):
         response.delete_cookie("pd_env", path="/")
+    return response
+
+
+@app.middleware("http")
+async def renew_sign_in(request: Request, call_next):
+    """
+    ENDLESS SIGN-IN (v310, owner 2026-12-05: "make it endless sign in").
+
+    The cookie was set once, at sign-in, for 14 days, so the browser pane
+    and every worker were sent to /login two weeks after signing in however
+    much they used the site. Chrome refuses a cookie longer than 400 days,
+    so "endless" is done by renewal: every answer to a signed-in browser
+    sets the cookie again for SESSION_MAX_AGE. Used at least once in 400
+    days, a browser never signs out.
+
+    Still protected: a removed or switched-off user is refused on every
+    request (auth.get_current_user reads is_active / is_deleted), so a lost
+    laptop is cut off by switching that user off. Changing SESSION_SECRET
+    signs everybody out at once.
+
+    Never renews on the answer that signs in or out (it already sets or
+    deletes the cookie), and never a cookie that does not read as ours.
+    """
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        return response
+    token = request.cookies.get(SESSION_COOKIE_NAME)
+    if not token:
+        return response
+    if any(SESSION_COOKIE_NAME + "=" in v
+           for v in response.headers.getlist("set-cookie")):
+        return response
+    username = read_session_cookie(token)
+    if username:
+        set_session(response, username)
     return response
 
 

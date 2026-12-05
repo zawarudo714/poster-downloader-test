@@ -535,7 +535,12 @@
         const input = $id('ib-lb-comment');
         if (!input) return;
         const cur = input.value.trim();
-        input.value = cur ? `${cur}, ${note}` : note;
+        // Once per note: a double click by mistake used to type it twice
+        // (owner, 2026-12-05). Compared as whole comma-separated parts,
+        // ignoring case, so "generic" is found in "Wrong place, Generic".
+        const has = cur.split(',').some(
+          (part) => part.trim().toLowerCase() === note.trim().toLowerCase());
+        if (!has) input.value = cur ? `${cur}, ${note}` : note;
         input.focus();
       });
       box.appendChild(b);

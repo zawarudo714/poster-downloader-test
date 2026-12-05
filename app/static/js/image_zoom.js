@@ -2,7 +2,7 @@
    2026-12-05): Worker Images' and Changes Requested's zoom box, and every
    picture on an Approve Artwork card.
 
-     middle-click   zoom in at the mouse / end the zoom
+     middle-click   switch zoom on / off (it does not zoom by itself)
      mouse wheel    zoom in and out at the mouse, 1x to 8x
      left drag      move the zoomed picture
      Esc            end the zoom (before the page's own Esc)
@@ -50,6 +50,8 @@
     // `is-zoomed` also hides the signature preview over a zoomed poster
     // (style.css): it sits by percentages and would float in the wrong place.
     active.classList.add('is-zoomed');
+    // At 1x the cursor says "zoom in", not "drag": there is nothing to move.
+    active.classList.toggle('is-1x', z.s <= 1);
   }
 
   function clear(img) {
@@ -57,7 +59,7 @@
     img.style.transform = '';
     img.style.transformOrigin = '';
     img.style.clipPath = '';
-    img.classList.remove('is-zoomed', 'is-dragging');
+    img.classList.remove('is-zoomed', 'is-dragging', 'is-1x');
   }
 
   function reset() {
@@ -84,13 +86,11 @@
   function start(img, e) {
     reset();
     active = img; key = img.dataset.zoomKey || null;
+    // The middle button only switches zoom ON; the picture stays at 1x
+    // until the wheel zooms it (owner, 2026-12-05: "it should not zoom in.
+    // It should only work as a toggle then i scroll to zoom in myself").
     z = { s: 1, tx: 0, ty: 0 };
-    // The first step is the picture's real size, like a browser tab — at
-    // least 2x so a small picture still gets bigger, at most 4x so a huge
-    // one does not jump past what the wheel can walk back.
-    const w = img.offsetWidth || 1, h = img.offsetHeight || 1;
-    const real = Math.max((img.naturalWidth || 0) / w, (img.naturalHeight || 0) / h);
-    zoomTo(Math.min(4, Math.max(2, real || 2)), pointIn(img, e));
+    paint();
   }
 
   // ── Middle button: toggle, and never the browser's autoscroll ─────────

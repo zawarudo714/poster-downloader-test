@@ -14,7 +14,7 @@ from pathlib import Path
 # Bumped on every deploy. Templates append `?v={APP_VERSION}` to every
 # <script> and <link rel="stylesheet"> URL, so deploys force browsers to
 # refetch JS/CSS automatically — no Ctrl+Shift+R needed by users.
-APP_VERSION = "309"
+APP_VERSION = "310"
 
 
 # ── Paths ────────────────────────────────────────────────────────────────────
@@ -75,9 +75,12 @@ AUTO_BACKUP_RETENTION_DAYS = int(os.environ.get("AUTO_BACKUP_RETENTION_DAYS", "1
 # which would log everyone out, so DO set this in production.
 SESSION_SECRET = os.environ.get("SESSION_SECRET") or secrets.token_hex(32)
 
-# Cookie name + max-age (seconds). 14 days by default.
+# Cookie name + max-age (seconds). 400 days, the longest Chrome keeps a
+# cookie; main.renew_sign_in sets it again on every signed-in answer, so a
+# browser used at least once in 400 days never signs out (v310, owner:
+# "make it endless sign in"). It was 14 days from sign-in, never renewed.
 SESSION_COOKIE_NAME = "poster_session"
-SESSION_MAX_AGE = 60 * 60 * 24 * 14
+SESSION_MAX_AGE = 60 * 60 * 24 * 400
 
 # ── Palette (matches original main.py exactly) ───────────────────────────────
 # Reworked 2026-09-06 for UI Revamp Part 2: deep ink with an iris-violet

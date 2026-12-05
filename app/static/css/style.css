@@ -6547,9 +6547,10 @@ input[type=date]::-webkit-calendar-picker-indicator { cursor: pointer; opacity: 
 /* Middle-click zoom (image_zoom.js, v309): a zoomed picture is dragged. */
 img.is-zoomed { cursor: grab; user-select: none; }
 img.is-zoomed.is-dragging { cursor: grabbing; }
+img.is-zoomed.is-1x { cursor: zoom-in; }
 /* The signature preview sits over the poster by percentages; on a zoomed
    poster it would float in the wrong place, so it steps aside. */
-.review-canvas:has(img.is-zoomed) .sig-layer { visibility: hidden; }
+.review-canvas:has(img.is-zoomed:not(.is-1x)) .sig-layer { visibility: hidden; }
 
 /* Rename a title from the zoom box (v309): the pencil, then the name box. */
 .lb-rename-btn { background: none; border: 1px solid var(--border); border-radius: 4px;

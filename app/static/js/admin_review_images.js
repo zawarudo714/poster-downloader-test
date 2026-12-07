@@ -71,6 +71,31 @@
   // is saved with the other marks and survives a reload. Off by default.
   let skyWanted = new Set();
 
+  // ══════════════════════════════════════════════════════════════════════
+  //  QUOTE POSTERS (2026-12-07, quote_engine/DECISIONS.md "Review")
+  // ══════════════════════════════════════════════════════════════════════
+  // The template draws [data-quotes-grid-wrap] only for a project whose
+  // pictures arrive finished (the quote renderer). Then this same screen —
+  // the same doors, batches, saved marks, chunked SAVE & RELEASE and resume
+  // memory — shows PAGES of quotes instead of one title at a time:
+  //   * one colour per quote, alternating White / Black down the batch,
+  //     so both colours get looked at;
+  //   * the KEEP key (9) keeps the whole page and moves on;
+  //   * tick modes RE-RENDER (7, yellow) and DROP (U, red): pick a mode,
+  //     then click posters;
+  //   * a mark covers BOTH colours (the server widens it, app/quotes.py).
+  const quotesWrap = $('[data-quotes-grid-wrap]');
+  const quotesMode = !!quotesWrap;
+  let tickMode = 'rerun';
+  const PER_PAGE_KEY = 'pd_review_quotes_per_page_v1';
+  function readPerPage() {
+    try {
+      const v = Number(localStorage.getItem(PER_PAGE_KEY) || 6);
+      return v >= 2 && v <= 10 ? v : 6;
+    } catch (e) { return 6; }
+  }
+  let perPage = readPerPage();
+
   const esc = (v) => String(v == null ? '' : v)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
@@ -82,7 +107,11 @@
       const r = await fetch(`${API}/review/dates`);
       const d = await r.json();
       const rows = d.dates || [];
-      $('[data-rerun-count]').textContent = d.reruns || 0;
+      // The reruns door is not drawn for quote posters (RE-RENDER asks the
+      // renderer instead), so its count may be absent.
+      const rerunEl = $('[data-rerun-count]');
+      if (rerunEl) rerunEl.textContent = d.reruns || 0;
+      if (quotesMode) showQuotesRunner(d.quotes || {});
       // Pictures LEFT FOR PHOTOSHOP wait in their own door, outside the
       // counts above, so the number on that button is the only place
       // they show (v238).
@@ -1054,6 +1083,7 @@
   }
 
   function render() {
+    if (quotesMode) { renderQuotes(); return; }
     const t = current();
     if (!t) return;
 
@@ -1913,6 +1943,179 @@
     });
   }
 
+  // ══════════════════════════════════════════════════════════════════════
+  //  QUOTE POSTERS: pages of quotes (see the note at the top)
+  // ══════════════════════════════════════════════════════════════════════
+
+  // The renderer's own report, on the start screen: what it is doing, how
+  // many it has finished, and the last error it hit.
+  function showQuotesRunner(q) {
+    const box = $('[data-quotes-runner]');
+    if (!box) return;
+    const r = q.runner || {};
+    const parts = [];
+    parts.push(r.state ? `Renderer: <b>${esc(r.state)}</b>` : 'Renderer: no report yet');
+    if (r.at) parts.push(`at ${esc(String(r.at).replace('T', ' '))}`);
+    if (r.done != null) parts.push(`${Number(r.done) || 0} rendered`);
+    if (r.ready != null) parts.push(`${Number(r.ready) || 0} ready lines`);
+    if (r.needs_look) parts.push(`${Number(r.needs_look)} set aside by the engine (never shown)`);
+    if (r.failed) parts.push(`${Number(r.failed)} failed in the engine`);
+    parts.push(`${Number(q.rerendering) || 0} quote(s) being re-rendered`);
+    parts.push(`${Number(q.parked) || 0} parked after ${Number(q.max_rerenders) || 3} re-renders`);
+    box.innerHTML = parts.join(' · ')
+      + (q.storage_problem ? `<div class="error">${esc(q.storage_problem)}</div>` : '')
+      + (r.state === 'error' && r.last_error
+        ? `<pre class="quotes-runner-error">${esc(r.last_error)}</pre>` : '');
+  }
+
+  // White on the even places of the batch, Black on the odd ones.
+  function quoteShown(i) {
+    const t = titles[i];
+    const want = i % 2 === 0 ? 'W' : 'B';
+    return t.images.find((img) => img.variant === want) || t.images[0];
+  }
+  function quoteMark(t) {
+    const d = t.images.map((img) => decisions.get(img.poster_id)).find(Boolean);
+    return d ? d.action : '';
+  }
+  // A mark always sits on BOTH colours, so every count of this screen
+  // that walks the pictures sees the quote as one decided thing.
+  function setQuoteMark(t, action) {
+    t.images.forEach((img) => {
+      if (action) {
+        decisions.set(img.poster_id, markFor(img.poster_id, action,
+          action === 'unusable' ? 'dropped on the approve page' : ''));
+      } else {
+        decisions.delete(img.poster_id);
+      }
+    });
+    saveDecisions();
+  }
+  function pageOf(i) { return Math.floor(i / perPage); }
+  function pageCount() { return Math.max(1, Math.ceil(titles.length / perPage)); }
+  function pagesNotKept() {
+    const out = new Set();
+    titles.forEach((t, i) => { if (!quoteMark(t)) out.add(pageOf(i)); });
+    return out;
+  }
+  function goPage(p) {
+    const last = pageCount() - 1;
+    index = Math.min(Math.max(0, p), last) * perPage;
+    renderQuotes();
+  }
+
+  function renderQuotes() {
+    if (!titles.length) return;
+    const page = pageOf(Math.min(index, titles.length - 1));
+    const from = page * perPage;
+    index = from;
+    rememberSeen(titles[from]);
+    const jump = $('[data-review-jump]');
+    if (jump) { jump.value = from + 1; jump.max = titles.length; }
+    $('[data-review-total]').textContent = titles.length;
+    const grid = $('[data-quotes-grid]');
+    grid.innerHTML = titles.slice(from, from + perPage).map((t, k) => {
+      const i = from + k;
+      const img = quoteShown(i);
+      const v = shownVersion(img);
+      const m = quoteMark(t);
+      const cls = m === 'approve' ? 'is-keep' : m === 'rerun' ? 'is-rerender'
+        : m === 'unusable' ? 'is-drop' : '';
+      const word = m === 'approve' ? 'KEEP' : m === 'rerun' ? 'RE-RENDER'
+        : m === 'unusable' ? 'DROP' : 'not marked';
+      return `
+        <figure class="quote-card ${cls}" data-quote-card="${i}">
+          <img src="${esc(v.preview_url)}" alt="" loading="eager">
+          <figcaption>
+            <span class="mono">${esc(t.external_id)}.</span> ${esc(t.title)}
+            <span class="muted mono">· ${img.variant === 'B' ? 'Black' : 'White'} · v${Number(v.attempt) || 1}</span>
+            <span class="quote-mark mono">${word}</span>
+          </figcaption>
+        </figure>`;
+    }).join('');
+    $('[data-quotes-page]').textContent = `page ${page + 1} of ${pageCount()}`;
+    document.querySelectorAll('[data-action="quotes-mode"]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.mode === tickMode));
+      b.classList.toggle('is-on', b.dataset.mode === tickMode);
+    });
+    updateQuotesTally();
+  }
+
+  function updateQuotesTally() {
+    const n = { approve: 0, rerun: 0, unusable: 0 };
+    titles.forEach((t) => { const m = quoteMark(t); if (m) n[m] = (n[m] || 0) + 1; });
+    const notKept = pagesNotKept().size;
+    $('[data-review-tally]').innerHTML =
+      `${n.approve} quotes kept (both colours) · ${n.rerun} re-render · ${n.unusable} drop · `
+      + (notKept
+        ? `<span class="review-tally-bare">${notKept} PAGE${notKept === 1 ? '' : 'S'} NOT KEPT YET</span>`
+        : '<span class="review-tally-done">every page kept</span>');
+    const save = $('[data-action="review-commit"]');
+    if (save) {
+      save.innerHTML = 'SAVE&nbsp;&amp;&nbsp;RELEASE'
+        + (notKept ? ` <span class="mono">· ${notKept} page${notKept === 1 ? '' : 's'} not kept</span>` : '');
+    }
+  }
+
+  // KEEP THIS PAGE: every quote on it with no mark is kept; RE-RENDER and
+  // DROP marks stay. Then the next page. A kept page can be reopened and
+  // changed until SAVE AND RELEASE.
+  function keepPage() {
+    const from = pageOf(index) * perPage;
+    titles.slice(from, from + perPage).forEach((t) => {
+      if (!quoteMark(t)) setQuoteMark(t, 'approve');
+    });
+    if (pageOf(index) < pageCount() - 1) {
+      goPage(pageOf(index) + 1);
+    } else {
+      renderQuotes();
+      if (window.toast) window.toast('Last page. Press SAVE & RELEASE when you are done.');
+    }
+  }
+
+  function clickQuote(i) {
+    const t = titles[i];
+    if (!t) return;
+    setQuoteMark(t, quoteMark(t) === tickMode ? '' : tickMode);
+    renderQuotes();
+  }
+
+  function quotesKey(e) {
+    const K = window.PDKeys.matches;
+    if (e.key === 'ArrowRight' || e.code === 'Numpad6') { goPage(pageOf(index) + 1); e.preventDefault(); return; }
+    if (e.key === 'ArrowLeft' || e.code === 'Numpad4') { goPage(pageOf(index) - 1); e.preventDefault(); return; }
+    if (K(e, reviewKeys.keep)) { keepPage(); e.preventDefault(); return; }
+    if (K(e, reviewKeys.rerun)) { tickMode = 'rerun'; renderQuotes(); e.preventDefault(); return; }
+    if (e.key.toLowerCase() === 'u') { tickMode = 'unusable'; renderQuotes(); e.preventDefault(); return; }
+    if (e.key.toLowerCase() === 'c') {
+      const from = pageOf(index) * perPage;
+      titles.slice(from, from + perPage).forEach((t) => setQuoteMark(t, ''));
+      renderQuotes();
+      e.preventDefault();
+    }
+  }
+
+  if (quotesMode) {
+    // The single-title parts of the stage have nothing to show here.
+    document.querySelectorAll('.review-head, [data-review-pair], .review-actions, .review-keys:not(.quotes-keys)')
+      .forEach((el) => { el.hidden = true; });
+    const pp = $('[data-quotes-per-page]');
+    if (pp) {
+      pp.value = String(perPage);
+      pp.addEventListener('change', () => {
+        const first = pageOf(index) * perPage;
+        perPage = Number(pp.value) || 6;
+        try { localStorage.setItem(PER_PAGE_KEY, String(perPage)); } catch (e) { /* convenience only */ }
+        index = first;
+        renderQuotes();
+      });
+    }
+    document.addEventListener('click', (e) => {
+      const card = e.target.closest('[data-quote-card]');
+      if (card) clickQuote(Number(card.dataset.quoteCard));
+    });
+  }
+
   // ── Events ───────────────────────────────────────────────────────────────
 
   document.addEventListener('click', async (e) => {
@@ -1973,6 +2176,13 @@
     }
 
     switch (el.dataset.action) {
+      case 'quotes-mode':
+        tickMode = el.dataset.mode === 'unusable' ? 'unusable' : 'rerun';
+        renderQuotes();
+        break;
+      case 'quotes-prev-page': goPage(pageOf(index) - 1); break;
+      case 'quotes-next-page': goPage(pageOf(index) + 1); break;
+      case 'quotes-keep-page': keepPage(); break;
       case 'review-day':
         await openRange(el.dataset.date, el.dataset.date, 'pending');
         break;
@@ -2027,6 +2237,13 @@
       // SAVE ONLY WHAT I MARKED — for stopping part-way through a batch.
       // Pictures with no mark are NOT released; they stay waiting.
       case 'review-save-marked': {
+        if (quotesMode) {
+          const notKept = pagesNotKept().size;
+          if (!confirm('Save only what you have marked?'
+              + (notKept ? `\n\n${notKept} page(s) are not kept. Quotes with no mark are NOT released; they wait for the next batch.` : ''))) return;
+          await commit();
+          break;
+        }
         const bare = unmarkedCount();
         if (!confirm(
             `Save only what you have marked?\n\n`
@@ -2061,6 +2278,20 @@
         await loadDates();
         break;
       case 'review-commit': {
+        if (quotesMode) {
+          // The same rule as below, counted in PAGES: every page kept
+          // (or every quote on it marked) before the batch is saved.
+          const notKept = [...pagesNotKept()].sort((a, b) => a - b);
+          if (notKept.length) {
+            goPage(notKept[0]);
+            $('[data-review-commit-status]').textContent =
+              `not saved — ${notKept.length} page${notKept.length === 1 ? ' is' : 's are'} not kept yet. `
+              + `Showing the first one. Press KEEP THIS PAGE (9), or use SAVE ONLY WHAT I MARKED.`;
+            break;
+          }
+          await commit();
+          break;
+        }
         // SAVE & RELEASE only saves a batch where every picture has a
         // mark (owner, 2026-09-28). Otherwise it says how many are bare and
         // shows the first one, so nothing can slip through by being missed.
@@ -2092,6 +2323,7 @@
     if (window.AdminPick && window.AdminPick.isOpen()) return;
     if (e.target.matches('input, textarea, select')) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (quotesMode) { quotesKey(e); return; }
 
     if (e.key === 'Escape') {
       if (eyedropFor !== null) {
@@ -2199,7 +2431,10 @@
     // one arrives here.
     const payload = { decisions: [] };
     const sentPosters = new Set();
-    titles.forEach((t) => t.images.forEach((img) => {
+    titles.forEach((t, ti) => t.images.forEach((img) => {
+      // QUOTE POSTERS: the colour on screen carries the mark; the server
+      // gives the other colour the same decision (app/quotes.py).
+      if (quotesMode && img !== quoteShown(ti)) return;
       // 'unmarked' is not sent and stays waiting. 'left' (marked
       // LEAVE FOR PHOTOSHOP) IS sent from the normal doors, as a 'hold'
       // decision: the server moves it into its own queue, so it stops
@@ -2249,7 +2484,7 @@
     const all = payload.decisions;
     const tally = { approved: 0, held: 0, rerun: 0, unusable: 0, withdrawn: 0,
                     files_removed: 0, step2: 0, painting_kept_back: 0,
-                    step2_off: 0, other_project: 0 };
+                    step2_off: 0, other_project: 0, parked: 0 };
     // From here until the save ends, leaving the page costs unsent work —
     // so the browser's own "leave site?" prompt is armed (commitBusy), and
     // a running tally is written down so a cut-short save can explain
@@ -2290,9 +2525,18 @@
         tally.step2_off += d.step2_off || 0;
         tally.other_project += d.other_project || 0;
         tally.files_removed += d.files_removed || 0;
+        tally.parked += d.parked || 0;
       }
       const d = tally;
       const stillHeld = mode === 'held' ? leftCount() : 0;
+      if (quotesMode) {
+        status.textContent =
+          `saved — ${d.approved} ${PD.nouns} released (both colours of each kept quote), `
+          + `${d.rerun} quote(s) sent back for a new look, ${d.unusable} ${PD.nouns} dropped`
+          + (d.parked ? ` · ${d.parked} quote(s) PARKED: re-rendered 3 times already` : '')
+          + (d.withdrawn ? ` · ${d.withdrawn} skipped (gone meanwhile)` : '')
+          + (d.other_project ? ` · ${d.other_project} skipped: another project` : '');
+      } else
       status.textContent =
         `saved — ${d.approved} released, ${d.rerun} queued to ${step2On ? 'repaint' : 'regenerate'}, ${d.unusable} retired`
         + (d.step2 ? ` · ${d.step2} sent back to step 2` : '')

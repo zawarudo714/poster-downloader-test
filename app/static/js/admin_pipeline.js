@@ -222,9 +222,10 @@
       ['earnings_max_pages_per_run', 'number', 'Max pages per account per run', "Ceiling on how many ledger pages one account reads in one go. A normal night touches one or two; only a first-ever read walks a long history, and this stops that one account eating the whole quiet window. It picks up where it left off the next night on its own."],
     ],
     templates: [
-      ['title_template',      'text',     'Listing title',      'Variables: {title} {letter} {index} {external_id} — plus {year} and {content_type} where the project has them (this one may not; check the Title List). {letter} is the per-image A/B/C suffix. Output is folded to what the marketplace accepts, automatically.'],
+      ['title_template',      'text',     'Listing title',      'Variables: {title} {letter} {index} {external_id} {variant} — plus {year} and {content_type} where the project has them (this one may not; check the Title List). {letter} is the per-image A/B/C suffix; {variant} is the colour of a quote poster, W or B. Output is folded to what the marketplace accepts, automatically.'],
       ['keywords_static',     'text',     'Static keywords',    'Appended to whatever the marketplace pre-fills. Keep the leading comma.'],
-      ['description_source',  'select',   'Description source', '"master" uses the title description from the master list. "template" renders the field below.', ['master', 'template']],
+      ['description_source',  'select',   'Description source', '"master" uses the title description from the master list. "template" renders the field below. "poster" uses the description of each poster (quote posters: the engine writes one for White and one for Black).', ['master', 'template', 'poster']],
+      ['quotes_min_release',  'number',   'Quotes: start uploading at', 'Quotes go up only as whole White and Black pairs, and an upload run starts only when at least this many whole quotes are approved and waiting, so the colour pattern on the shop never breaks. For example 5 means 10 uploads. 1 turns the minimum off. Posters without a colour (travel) are never held.'],
       ['description_template','textarea', 'Description template','Variables: {title} {year} {description} {content_type}. Only used when source is "template".'],
     ],
   };

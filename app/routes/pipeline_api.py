@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy.orm import Session
 
 from .. import pipeline as P
@@ -338,6 +338,7 @@ def upload_claim(
 @router.get("/upload/image/{tracking_id}")
 def download_processed(
     tracking_id: int,
+    part: str = Query(""),
     node: WorkerNode = Depends(require_node),
     db: Session = Depends(get_db),
 ):
@@ -363,9 +364,30 @@ def download_processed(
     if processed is None:
         raise HTTPException(404, "No processed derivative recorded.")
 
-    root = str(P.get_setting(db, "storage_root",
-                             project=P.resolve_project(db, tracking.project_id)))
-    candidate = Path(root) / processed.storage_path
+    project = P.resolve_project(db, tracking.project_id)
+    root = str(P.get_setting(db, "storage_root", project=project))
+    rel = processed.storage_path
+    if part == "text":
+        # A QUOTE POSTER'S TEXT PICTURE (2026-12-07): beside the poster on
+        # the Storage Box, `<N>-white.jpg` → `<N>-white-text.png`. The node
+        # prefers its own S: copy (uploader.UploadStage._resolve_text_png);
+        # this is its fallback, read from the box when this server has no
+        # copy of its own.
+        rel = str(Path(rel).with_name(Path(rel).stem + "-text.png")).replace("\\", "/")
+        local = Path(root) / rel
+        if not local.is_file():
+            from ..storage_remote import read_bytes, StorageError
+            try:
+                data = read_bytes(db, rel, project=project)
+            except StorageError as e:
+                raise HTTPException(404, str(e))
+            db.commit()
+            return Response(content=data, media_type="image/png",
+                            headers={"Content-Disposition":
+                                     f'attachment; filename="{Path(rel).name}"'})
+    elif part:
+        raise HTTPException(400, "part must be empty or 'text'.")
+    candidate = Path(root) / rel
     if not candidate.is_file():
         raise HTTPException(
             404,
@@ -373,7 +395,7 @@ def download_processed(
             "The node should read it from its own storage mount instead.",
         )
     db.commit()
-    return FileResponse(candidate, filename=processed.filename)
+    return FileResponse(candidate, filename=(Path(rel).name if part else processed.filename))
 
 
 @router.post("/upload/report")

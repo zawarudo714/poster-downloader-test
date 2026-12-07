@@ -194,15 +194,16 @@ class PipelineClient:
             "pause_immediate": pause_immediate,
         })
 
-    def download_processed(self, tracking_id: int, target: Path) -> int:
+    def download_processed(self, tracking_id: int, target: Path, part: str = "") -> int:
         """
         Fetch a processed image over HTTP.
 
         Only used when the storage mount isn't readable — normally the node
         reads straight off its mounted drive. Having this fallback means a
         broken mount degrades to slow rather than to a stopped pipeline.
+        `part="text"` fetches a quote poster's transparent text picture.
         """
-        url = self._url(f"/upload/image/{tracking_id}")
+        url = self._url(f"/upload/image/{tracking_id}" + (f"?part={part}" if part else ""))
         target.parent.mkdir(parents=True, exist_ok=True)
         with self.session.get(url, stream=True, timeout=self.timeout) as response:
             if response.status_code >= 400:

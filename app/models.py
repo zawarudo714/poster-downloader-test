@@ -442,6 +442,19 @@ class SavedPoster(Base):
     reedit_at            = Column(DateTime, nullable=True)
     reedit_old_pid       = Column(Integer, nullable=True)
 
+    # ── QUOTE POSTERS (quote_engine/BUILD_PLAN.md Part 2, 2026-12-07) ────
+    # NULL on every travel row, which is what keeps travel unchanged.
+    # variant: 'W' or 'B', the colourway of one of a quote's two posters; the
+    #   title template's {variant} ("{title} #W") and the pair rule read it.
+    # upload_seq: the place in the upload queue, from the quote's number, so
+    #   no two posters of one colour go up back to back (app/quotes.py
+    #   upload_seq_for). Claimed FIRST when set; NULL keeps the old order.
+    # description: the engine's own description for THIS colourway; the
+    #   project's description_source "poster" sends it (pipeline.render_description).
+    variant              = Column(String(4), nullable=True)
+    upload_seq           = Column(Integer, nullable=True, index=True)
+    description          = Column(Text, nullable=True)
+
     # rerun_hold_at and prompt_round_id were PROMPT TEST MODE's two marks
     # (v249). The mode was REMOVED in v264 — prompts are tested on the
     # laptop instead (../site_prompt_tester). The columns stay in existing

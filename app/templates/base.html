@@ -95,10 +95,16 @@
                tell apart — renamed 2026-09-06 with the owner's approval. #}
             <div class="nav-band" data-nav-tint="sourcing">
               <span class="nav-band-head">FINDING PICTURES</span>
+              {# A project whose pictures arrive finished (quote posters) has
+                 no workers: only its Title List is shown here. #}
+              {% if pctx.get('has_sourcing', true) %}
               <a href="/admin/browse"    class="navlink {% if active_tab == 'browse' %}active{% endif %}">Worker&nbsp;{{ Nouns | default('Images', true) }}<span class="nav-badge" data-nav-badge="browse" hidden>0</span></a>
+              {% endif %}
               <a href="/admin/master"    class="navlink {% if active_tab == 'master' %}active{% endif %}">Title&nbsp;List</a>
+              {% if pctx.get('has_sourcing', true) %}
               <a href="/admin/revisions" class="navlink {% if active_tab == 'revisions' %}active{% endif %}">Changes&nbsp;Requested<span class="nav-badge" data-nav-badge="revisions" hidden>0</span></a>
               <a href="/admin/skipped"   class="navlink {% if active_tab == 'skipped' %}active{% endif %}">Skipped</a>
+              {% endif %}
             </div>
 
             {# NOT "Review Images". The tab below renders "Review " plus the
@@ -118,7 +124,9 @@
               {% if pctx.get('review_gate') %}
               <a href="/admin/pipeline/review" class="navlink {% if active_tab == 'review' %}active{% endif %}">Approve&nbsp;Artwork<span class="nav-badge" data-nav-badge="review" hidden>0</span></a>
               {% endif %}
+              {% if pctx.get('has_sourcing', true) %}
               <a href="/admin/pipeline/greenlight" class="navlink {% if active_tab == 'greenlight' %}active{% endif %}">Greenlight<span class="nav-badge" data-nav-badge="greenlight" hidden>0</span></a>
+              {% endif %}
             </div>
 
             <div class="nav-band" data-nav-tint="machine">

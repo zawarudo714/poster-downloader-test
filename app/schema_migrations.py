@@ -230,6 +230,12 @@ NEW_COLUMNS: list[tuple[str, str, str]] = [
     # when an upload last failed (a failure waits an hour before its retry).
     ("upload_accounts",  "run_opened_at",  "DATETIME"),
     ("upload_tracking",  "failed_at",      "DATETIME"),
+    # QUOTE POSTERS (2026-12-07, app/quotes.py). NULL on every existing row is
+    # the truth: no travel poster has a colourway, a quote number place in the
+    # upload queue, or a description of its own.
+    ("saved_posters",    "variant",        "VARCHAR(4)"),
+    ("saved_posters",    "upload_seq",     "INTEGER"),
+    ("saved_posters",    "description",    "TEXT"),
 ]
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -263,6 +269,9 @@ NEW_INDEXES: list[tuple[str, str, str]] = [
     ("ix_upload_rotation",               "upload_accounts", "last_run_at, rotation_order"),
     ("ix_master_greenlit_source",        "master_titles", "greenlit_source"),
     ("ix_poster_project_folder",         "saved_posters", "project_folder"),
+    # The model declares index=True on upload_seq; create_all only makes it
+    # on a fresh database, so an existing one gets it here (quotes, 2026-12-07).
+    ("ix_saved_posters_upload_seq",      "saved_posters", "upload_seq"),
     ("ix_processed_review",              "processed_images", "review_status"),
     # The master dashboard groups every title by (project_id, status) on
     # each load. `ix_master_titles_project_id` covers only the first column,

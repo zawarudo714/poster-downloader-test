@@ -310,6 +310,24 @@ def _scheduler_loop():
             except Exception:
                 log.exception("Stalled listing-sweep check failed")
 
+            # ── Finished quote posters into Approve Artwork ──────────────
+            # The render service leaves each finished quote in data/quotes
+            # (app/quotes.py). Its own try for the usual reason; a quote that
+            # fails is retried next minute and never blocks the others.
+            try:
+                from .db import SessionLocal
+                from .quotes import import_ready
+                _db = SessionLocal()
+                try:
+                    got = import_ready(_db)
+                    if got["imported"] or got["failed"]:
+                        log.info("Quote import: %s imported, %s failed %s",
+                                 got["imported"], got["failed"], got["errors"][:3])
+                finally:
+                    _db.close()
+            except Exception:
+                log.exception("Quote import failed")
+
             # ── Is image generation still running? ───────────────────────
             # Wrapped in its own try so a failure here can never stop the
             # backups. Losing a day's backup to a watchdog would be a poor

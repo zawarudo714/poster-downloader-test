@@ -750,7 +750,10 @@
     #}
     {% set proc = proj.processor if proj else none %}
 
-    {% if proc and proc != 'gpt' %}
+    {# Node test panels only where the node does the processing (Photoshop).
+       Was `proc != 'gpt'`, which also showed them to the quote posters
+       ('prerendered', 2026-12-07), whose pictures no node ever touches. #}
+    {% if proc == 'photoshop' %}
     <section class="panel">
       <div class="panel-head">
         <span>1 · TEST DOWNLOAD

@@ -228,7 +228,20 @@ def project_context(request, db: Session, user: Optional[User]) -> dict:
         # The tab survives being switched off while images are still waiting,
         # since those must still be approved by hand; see _review_backlog().
         "review_gate": _review_visible(db, proj),
+        # Whether workers find pictures for this project. False for the
+        # quote posters (processor 'prerendered', 2026-12-07): the nav hides
+        # Worker Images, Changes Requested, Skipped and Greenlight, which
+        # have nothing to show there (MULTIPROJECT.md: dead screens are
+        # hidden, not merely unused).
+        "has_sourcing": _has_sourcing(proj),
     }
+
+
+def _has_sourcing(proj) -> bool:
+    if proj is None:
+        return True
+    from .pipeline import project_has_sourcing
+    return project_has_sourcing(proj)
 
 
 def _review_visible(db: Session, proj) -> bool:

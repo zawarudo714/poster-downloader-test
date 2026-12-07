@@ -237,7 +237,11 @@ def check_missing_files(db: Session, scope: Scope) -> CheckResult:
     """
     rows = (
         db.query(SavedPoster)
-          .filter(SavedPoster.deleted_at.is_(None), scope.posters)
+          .filter(SavedPoster.deleted_at.is_(None), scope.posters,
+                  # Quote posters come finished from the renderer straight to
+                  # the Storage Box (app/quotes.py): no workspace file, ever.
+                  or_(SavedPoster.image_source.is_(None),
+                      SavedPoster.image_source != "engine"))
           .order_by(SavedPoster.created_at.desc())
           .limit(4000)
           .all()
@@ -4015,7 +4019,86 @@ def check_reedit_old_files_untouched(db: Session, scope: Scope) -> CheckResult:
     )
 
 
+def check_quote_pairs_are_whole(db: Session, scope: Scope) -> CheckResult:
+    """
+    INVARIANT (quote posters, 2026-12-07): a quote is one White and one
+    Black poster that move together, in their place in the upload queue.
+
+    For every title holding posters with a colourway (SavedPoster.variant):
+      * exactly one live W and one live B;
+      * each poster's upload_seq is the one its quote number gives
+        (app/quotes.upload_seq_for: Q1W Q2B ... Q50B, then Q2W ... Q1B), so
+        no two posters of one colour go up back to back;
+      * both current pictures carry the SAME review state — one approval,
+        one re-render or one drop covers both (app/quotes.widen_to_pairs);
+      * an approved pair has an upload row for each colour on every enabled
+        account of its project (ensure_upload_rows).
+    A broken pair uploads one colour alone, or breaks the W/B pattern on the
+    shop, which no other check would notice.
+    """
+    from .pipeline import accounts_for_project
+    from .quotes import upload_seq_for
+    posters = (db.query(SavedPoster, MasterTitle)
+                 .join(MasterTitle, SavedPoster.master_title_id == MasterTitle.id)
+                 .filter(SavedPoster.variant.isnot(None),
+                         SavedPoster.deleted_at.is_(None), scope.titles).all())
+    if not posters:
+        return _skipped("quote_pairs_are_whole", "Quote posters move in whole W/B pairs",
+                        "No poster here has a colourway (only quote posters do).")
+    by_title: dict = {}
+    for sp, mt in posters:
+        by_title.setdefault(mt.id, (mt, []))[1].append(sp)
+    ids = [sp.id for sp, _mt in posters]
+    current = {}
+    for pic in (db.query(ProcessedImage)
+                  .filter(ProcessedImage.saved_poster_id.in_(ids),
+                          ProcessedImage.is_current == 1).all()):
+        current[pic.saved_poster_id] = pic
+    queued = {(r.saved_poster_id, r.account_id) for r in
+              db.query(UploadTracking.saved_poster_id, UploadTracking.account_id)
+                .filter(UploadTracking.saved_poster_id.in_(ids)).all()}
+    accounts: dict = {}
+    found = []
+    for mt, sps in by_title.values():
+        problems = []
+        kinds = sorted(sp.variant for sp in sps)
+        if kinds != ["B", "W"]:
+            problems.append(f"has posters {'/'.join(kinds)} instead of one W and one B")
+        for sp in sps:
+            want = upload_seq_for(mt.external_id or 0, sp.variant) if mt.external_id else None
+            if sp.upload_seq != want:
+                problems.append(f"{sp.variant} has queue place {sp.upload_seq}, its number gives {want}")
+        states = {(current[sp.id].review_status if sp.id in current else "re-rendering")
+                  for sp in sps}
+        if len(states) > 1:
+            problems.append("its two colours disagree: " + " / ".join(sorted(states)))
+        if states == {"approved"}:
+            if mt.project_id not in accounts:
+                accounts[mt.project_id] = [a.id for a in accounts_for_project(db, mt.project_id)
+                                           if a.is_enabled]
+            for sp in sps:
+                for acct in accounts[mt.project_id]:
+                    if (sp.id, acct) not in queued:
+                        problems.append(f"{sp.variant} is approved but has no upload row "
+                                        f"for account {acct}")
+        if problems:
+            found.append(Finding(scope.title_of(mt), f"quote {mt.external_id}: " + "; ".join(problems),
+                                 "/admin/pipeline/review", project=scope.label(mt.project_id)))
+    total = len(found)
+    return _result(
+        "quote_pairs_are_whole",
+        f"{total} quote(s) are not a whole W/B pair" if total
+        else "Every quote is a whole W/B pair in its place in the queue",
+        "A quote is a White and a Black poster that are approved, re-rendered "
+        "and dropped together, and go up in the fixed W/B order. One of these "
+        "is broken, so one colour could go up alone or two of one colour "
+        "could go up back to back. Tell me which quote; do not fix it by hand.",
+        "error" if total else "ok", found[:MAX_ROWS], total,
+    )
+
+
 CHECKS: list[Callable[[Session, "Scope"], CheckResult]] = [
+    check_quote_pairs_are_whole,
     check_reedit_old_files_untouched,
     check_batch_claims_have_an_open_batch,
     check_batch_pictures_stay_in_their_batch,

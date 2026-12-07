@@ -68,7 +68,7 @@ class StorageError(Exception):
     """Could not place the file. The caller must treat the image as unprocessed."""
 
 
-def _settings(db: Session, project) -> dict:
+def _sign_in(db: Session, project) -> dict:
     from .pipeline import get_secret, get_setting
     return {
         "host": str(get_setting(db, "storage_sftp_host", project=project) or "").strip(),
@@ -76,14 +76,42 @@ def _settings(db: Session, project) -> dict:
         "user": str(get_setting(db, "storage_sftp_user", project=project) or "").strip(),
         "password": get_secret(db, "storage_sftp_password", project=project),
         "root": str(get_setting(db, "storage_sftp_root", project=project) or "").strip("/"),
-        "local_root": str(get_setting(db, "storage_local_root", project=project) or ""),
     }
 
 
-def write_bytes(db: Session, rel_path: str, data: bytes, *, project) -> str:
+def _settings(db: Session, project) -> dict:
+    """
+    The project's own Storage Box sign-in; when it has NO host of its own,
+    the default project's (travel's). There is one Storage Box, and the
+    Settings page saved its sign-in as travel's override (module note), so a
+    new project (quotes, 2026-12-07) would otherwise need the password typed
+    in a second time. A project that sets its own host keeps it. Reading and
+    writing both come through here, so they cannot disagree again.
+    """
+    from .pipeline import DEFAULT_PROJECT_SLUG, get_setting
+    from .projects import project_by_slug
+    s = _sign_in(db, project)
+    if not s["host"] and getattr(project, "slug", None) != DEFAULT_PROJECT_SLUG:
+        default = project_by_slug(db, DEFAULT_PROJECT_SLUG)
+        if default is not None:
+            s = _sign_in(db, default)
+    s["local_root"] = str(get_setting(db, "storage_local_root", project=project) or "")
+    return s
+
+
+def has_box(db: Session, project) -> bool:
+    """True when files for this project go to a real Storage Box (own or inherited sign-in)."""
+    return bool(_settings(db, project)["host"])
+
+
+def write_bytes(db: Session, rel_path: str, data, *, project) -> str:
     """
     Put `data` at `rel_path` (relative to the storage root). Returns the path
     that was written, unchanged, so the caller can record it.
+
+    `data` is bytes, or a local file's Path, which is STREAMED (the quote
+    posters are up to ~32 MB each, app/quotes.py; holding four in memory at
+    once on a 2 GB server is how the site would be killed first).
 
     Creates intermediate directories — SFTP has no mkdir -p, so they are made
     one level at a time and "already exists" is ignored rather than treated as
@@ -98,7 +126,11 @@ def write_bytes(db: Session, rel_path: str, data: bytes, *, project) -> str:
         base = Path(cfg["local_root"] or "processed_local").resolve()
         target = base / rel_path
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
+        if isinstance(data, Path):
+            import shutil
+            shutil.copyfile(data, target)
+        else:
+            target.write_bytes(data)
         return rel_path
 
     try:
@@ -119,7 +151,15 @@ def write_bytes(db: Session, rel_path: str, data: bytes, *, project) -> str:
         _mkdirs(sftp, posixpath.dirname(full))
         with sftp.file(full, "wb") as fh:
             fh.set_pipelined(True)
-            fh.write(data)
+            if isinstance(data, Path):
+                with open(data, "rb") as src:
+                    while True:
+                        chunk = src.read(1 << 20)
+                        if not chunk:
+                            break
+                        fh.write(chunk)
+            else:
+                fh.write(data)
         return rel_path
     except StorageError:
         raise

@@ -5,6 +5,11 @@ A replaced decision stays here, marked SUPERSEDED, never deleted.
 Older decisions are tagged `DECIDED <date>` where they apply (in the docs and
 in `AUDIT.md`); search for `DECIDED` to find them.
 
+- 2026-12-07 · TOKEN-SAVER applies to this chat too. Where it differs, the
+  project wins: open items stay in `OPEN_ISSUES.md`, `TO_TEST.md` and
+  `tools/PENDING_DEPLOY.md` (no `docs/OPEN.md`); no first-run survey, since
+  the map, playbook and decisions file exist · owner: "Keep the project's"
+
 - 2026-12-07 · DEPLOY LOCK (v312): two chats now change this repo and
   `deploy_cli.py` commits every changed file, so a deploy may only carry
   files the deploying chat claimed (`tools/work_claims.py`); `*.md` and

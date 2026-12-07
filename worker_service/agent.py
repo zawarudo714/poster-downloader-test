@@ -59,7 +59,7 @@ from .uploader import UploadStage
 # either way. `check_worker_agent_current` in diagnostics.py now compares
 # what the machine reports against what this file says, so a stale copy is
 # reported instead of assumed.
-AGENT_VERSION = "1.35.0"
+AGENT_VERSION = "1.36.0"
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_CONFIG = HERE / "config.json"
@@ -457,6 +457,8 @@ REQUIRED_MODULES = {
     "requests":  "requests",
     "selenium":  "selenium",
     "psutil":    "psutil",
+    # The quote project reads its text picture's size and ink (quote_products.py, 2026-12-07).
+    "PIL":       "Pillow",
     # beautifulsoup4 left this list on 2026-09-06 with the TeePublic store
     # tool — nothing on the node parses HTML any more; pages go to the server.
 }

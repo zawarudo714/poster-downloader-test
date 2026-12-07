@@ -3841,6 +3841,11 @@ def _reedit_door(db: Session, project):
                       _reedit_door_filter()))
 
 
+def _quotes_start_screen(db: Session, project) -> dict:
+    from .. import quotes as Q
+    return {"quotes": {**Q.page_counts(db, project), "runner": Q.runner_status()}}
+
+
 @router.get("/api/review/dates")
 def api_review_dates(
     request: Request,
@@ -3898,6 +3903,11 @@ def api_review_dates(
         # RE-EDITS of live posters waiting for a look (v306): the old live
         # picture before anything is redone, and each new one to judge.
         "reedits": _reedit_door(db, project).count(),
+        # QUOTE POSTERS (2026-12-07): what the renderer is doing, and the
+        # quotes waiting on it (re-rendering) or set aside (parked after
+        # three re-renders). Absent for every other project.
+        **(_quotes_start_screen(db, project)
+           if project.processor in P.PRERENDERED_PROCESSORS else {}),
         # How many painted images the REVIEW EVERYTHING WAITING button loads
         # at once. 0 means all of them (batching off). The button label reads
         # this to say "REVIEW NEXT 20" instead of "everything". Guarded so a
@@ -3965,6 +3975,11 @@ def api_review_queue(
         except ValueError:
             raise HTTPException(400, "Bad end date.")
 
+    # QUOTE POSTERS are reviewed by their number (the popularity rank),
+    # which is also the order they upload in (owner, 2026-12-07).
+    quotes_layout = project.processor in P.PRERENDERED_PROCESSORS
+    if quotes_layout:
+        sort = "number"
     # ── HOW THE QUEUE IS ORDERED — the admin's choice, remembered by the
     # screen (owner's ask, 2026-09-13). 'saved' is the old behaviour and
     # stays the default; an unknown word falls back to it rather than
@@ -4145,6 +4160,8 @@ def api_review_queue(
             # 'pasted'. Empty for saves that predate the column, and the
             # screen then says nothing rather than guessing.
             "image_source": poster.image_source or "",
+            # A quote poster's colourway ('W' / 'B'); '' for travel.
+            "variant": poster.variant or "",
             # The owner's own picture (USE MY OWN PICTURE), so the review
             # card can say so — it is still judged like any painting.
             "admin_pick": bool(poster.added_by),
@@ -4184,6 +4201,9 @@ def api_review_queue(
         shown = all_titles[:size] if size > 0 else all_titles
 
     return JSONResponse({"titles": shown,
+                         # 'quotes' draws one colour per quote on pages of
+                         # several (admin_review_images.js, quotes mode).
+                         "layout": "quotes" if quotes_layout else "",
                          "count": len(shown),
                          "total_waiting": total_waiting,
                          "batch_size": size,
@@ -5164,7 +5184,8 @@ def api_review_decide(
     now = datetime.utcnow()
     counts = {"approved": 0, "held": 0, "rerun": 0, "unusable": 0,
               "step2": 0, "withdrawn": 0, "files_removed": 0,
-              "painting_kept_back": 0, "step2_off": 0, "other_project": 0}
+              "painting_kept_back": 0, "step2_off": 0, "other_project": 0,
+              "parked": 0}
     batch_doomed: list = []
     # THE RULES ARE THE SERVER'S, NOT THE PAGE'S (v287). Until then only the
     # page stopped KEEP on a painting while step 2 was on, and only the page
@@ -5173,6 +5194,13 @@ def api_review_decide(
     # is checked too, as every sibling endpoint already did.
     here = _project(request, admin, db)
     step2_on = P.step2_active(db, here)
+    # QUOTE POSTERS: one decision covers both colours (app/quotes.py), so
+    # the other colour's picture joins the list and goes through the same
+    # approve / unusable code below. RE-RENDER is a request to the renderer.
+    quotes_mode = here.processor in P.PRERENDERED_PROCESSORS
+    if quotes_mode:
+        from .. import quotes as Q
+        decisions = Q.widen_to_pairs(db, decisions)
     # SKY GRADIENT with no sky prompt is refused BEFORE anything is saved:
     # decisions commit one at a time, so a refusal half way through would
     # leave the earlier ones done and the rest not (v288).
@@ -5207,6 +5235,20 @@ def api_review_decide(
             continue
         if action == "step2" and not step2_on:
             counts["step2_off"] += 1
+            continue
+        if action == "rerun" and quotes_mode:
+            # A new look from the engine for BOTH colours, or parked after
+            # three; nothing is painted here (quote_engine/DECISIONS.md).
+            try:
+                done_as = Q.request_rerender(db, processed, by=admin.username)
+            except OSError as e:
+                db.rollback()
+                raise HTTPException(500, f"Could not ask the renderer for a new "
+                                         f"look of {processed.filename}: {e}")
+            counts["parked" if done_as == "parked" else "rerun"] += 1
+            if title:
+                P.recompute_title_status(db, title)
+            db.commit()
             continue
 
         if action == "approve":

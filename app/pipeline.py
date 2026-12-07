@@ -55,7 +55,7 @@ import unicodedata
 from datetime import date, datetime, timedelta
 from typing import Any, Iterable, Optional
 
-from sqlalchemy import case, func, or_, true as sa_true
+from sqlalchemy import and_, case, func, or_, true as sa_true
 from sqlalchemy.orm import Session
 
 from .models import (
@@ -389,9 +389,19 @@ DEFAULTS: dict[str, Any] = {
     # produce confident, wrong ones.
     "keywords_static":    "",
     # Where the listing description comes from: 'master' uses
-    # MasterTitle.description, 'template' renders description_template.
+    # MasterTitle.description, 'template' renders description_template,
+    # 'poster' sends the poster's own SavedPoster.description (quote posters:
+    # the engine writes one per colourway).
     "description_source": "master",
     "description_template": "{description}",
+    # QUOTE POSTERS' RELEASE GUARD (owner asked 2026-12-07; quote_engine/
+    # DECISIONS.md "Upload"). A quote's two posters (W and B) are released
+    # to the uploader only as a whole pair, and a project's uploads start
+    # only when at least this many whole quotes are waiting, so the W/B
+    # colour pattern on the shop never breaks. 1 turns the minimum off.
+    # Only posters that have a colourway (SavedPoster.variant) are touched,
+    # so a project without pairs is never held (claim_upload_batch).
+    "quotes_min_release": 5,
 
     # ── Scheduling ───────────────────────────────────────────────────────
     # 'continuous' — the node processes/uploads whenever there is work
@@ -1422,12 +1432,27 @@ SITE_LABELS = {
     "pinterest":      "Pinterest",
     "fineartamerica": "FineArtAmerica",
     "redbubble":      "Redbubble",
+    "quote_engine":   "the quote engine",
 }
 
 PROCESSOR_LABELS = {
     "photoshop": "Photoshop",
     "gpt":       "AI image generation",
+    "prerendered": "the quote renderer",
 }
+
+# PROCESSORS WITH NO WORKERS AND NO GREENLIGHT. Their pictures arrive
+# finished from outside the site (the quote renderer, `render` service,
+# app/quotes.py imports them), so nobody searches, saves, greenlights or
+# paints. The nav hides those screens for such a project (projects.py
+# `has_sourcing`). Claimed by neither the node (NODE_PROCESSORS) nor the GPT
+# worker (processor == 'gpt').
+PRERENDERED_PROCESSORS = ("prerendered",)
+
+
+def project_has_sourcing(project) -> bool:
+    """Do workers find pictures for this project (worker screens, Greenlight)?"""
+    return bool(project) and (project.processor or "") not in PRERENDERED_PROCESSORS
 
 
 # ═════════════════════════════════════════════════════════════════════════
@@ -1624,6 +1649,51 @@ PROJECT_DEFS: list[dict] = [
             # switches this on once he has seen the flow (2026-10-28). Only
             # written when absent, so it never switches itself back off.
             "step1_enabled": False,
+        },
+    },
+    # ── QUOTE POSTERS (owner, 2026-12-07; quote_engine/BUILD_PLAN.md Part 2,
+    #    DECISIONS.md). No workers: the locked engine renders every quote in
+    #    the capped `render` service, and app/quotes.py imports each finished
+    #    quote as one title with TWO posters, White and Black. Dead here, and
+    #    hidden (MULTIPROJECT.md): worker search and saving, the Brave grid,
+    #    Greenlight, GPT painting and step 2, Photoshop, prompts, spend caps.
+    {
+        "slug":             "quotes",
+        "name":             "Quote Posters",
+        "source_site":      "quote_engine",
+        "target_site":      "fineartamerica",
+        # A White and a Black poster per quote.
+        "images_per_title": 2,
+        "notes":            "Quote posters: quote engine (render service) -> approve -> FineArtAmerica.",
+        "item_noun":        "poster",
+        "item_noun_plural": "posters",
+        "processor":        "prerendered",
+        "search_mode":      "external",
+        "has_source_link":  0,
+        "has_year":         0,
+        "has_content_type": 0,
+        # The owner looks at every quote before it goes up (DECISIONS.md
+        # "Review").
+        "has_review_gate":  1,
+        "settings": {
+            "gpt_review_required": 1,
+            # Step 2 and painting never apply; written so an old global value
+            # can never switch them on here.
+            "step1_enabled": False,
+            "step2_enabled": False,
+            "signature_enabled": 0,
+            # The engine's unique faa_title plus " #W" / " #B" (DECISIONS.md
+            # "Upload"). render_remote_title keeps the suffix inside 100.
+            "title_template": "{title} #{variant}",
+            # Appended to FineArtAmerica's own keywords, like travel's.
+            "keywords_static": ", quote, words, typography, text, minimal",
+            # The engine's description for each colourway.
+            "description_source": "poster",
+            "review_min_width_px": 0,
+            # The shop folder tree the engine's export.py made by hand:
+            # fineartamerica/Quotes/processed/<date>/<N>. <title>/<N>-white.jpg
+            # (app/quotes.py import_one renders it like storage_path_for).
+            "storage_layout": "{site}/Quotes/processed/{date}/{title_folder}/{filename}",
         },
     },
 ]
@@ -2013,6 +2083,8 @@ def _title_vars(title: MasterTitle, poster: SavedPoster, index: int) -> dict[str
         "external_id":  title.external_id if title.external_id is not None else "",
         "description":  title.description or "",
         "filename":     poster.filename or "",
+        # A quote poster's colourway, 'W' or 'B' (SavedPoster.variant).
+        "variant":      getattr(poster, "variant", None) or "",
     }
 
 
@@ -2090,12 +2162,32 @@ def render_keywords(
     return get_setting(db, "keywords_static", project=project)
 
 
+# Description characters FineArtAmerica DELETES on save, swapped for plain
+# ones it keeps. MEASURED 2026-12-07 (quote_engine/FAA_UPLOAD_PAGE.md "Text on
+# save", artworks 72274944 and 72275025): curly quotes and the long dash were
+# deleted; the straight quote and "-" survived. The node's read-back
+# (worker_service/quote_products.text_fields_are_ours) compares the page with
+# exactly what is sent, so the fold is done HERE, once, before sending.
+_DESCRIPTION_FOLD = str.maketrans({"\u201c": '"', "\u201d": '"', "\u201e": '"',
+                                   "\u2018": "'", "\u2019": "'", "\u2014": "-",
+                                   "\u2013": "-", "\u2026": "..."})
+
+
+def clean_description_for_marketplace(text: str) -> str:
+    return (text or "").translate(_DESCRIPTION_FOLD).strip()
+
+
 def render_description(
     db: Session, title: MasterTitle,
     *, project: Optional[Project] = None,
+    poster: Optional[SavedPoster] = None,
 ) -> str:
     project = project or project_for_title(db, title)
     source = get_setting(db, "description_source", project=project)
+    if source == "poster":
+        # Quote posters: each colourway carries the engine's own text.
+        return clean_description_for_marketplace(
+            getattr(poster, "description", None) or "")
     if source == "master":
         return (title.description or "").strip()
     template = get_setting(db, "description_template", project=project)
@@ -3986,6 +4078,71 @@ def _oldest_upload_wait(db: Session, account_id: int,
     return q.scalar()
 
 
+def _pair_released():
+    """
+    SQL condition: this upload row's poster has no colourway (every travel
+    poster), or the OTHER poster of its quote is approved too.
+
+    Approval covers both colours (app/quotes.py), but each decision is saved
+    on its own, and a re-render puts both back to pending — so for a moment
+    one colour can be approved alone. This keeps that moment from becoming a
+    lone upload that breaks the W/B pattern.
+    """
+    from sqlalchemy import exists
+    from sqlalchemy.orm import aliased
+    partner = aliased(SavedPoster)
+    partner_pic = aliased(ProcessedImage)
+    return or_(
+        SavedPoster.variant.is_(None),
+        exists().where(and_(partner.master_title_id == SavedPoster.master_title_id,
+                            partner.id != SavedPoster.id,
+                            partner.deleted_at.is_(None),
+                            partner.variant.isnot(None),
+                            partner_pic.saved_poster_id == partner.id,
+                            partner_pic.is_current == 1,
+                            partner_pic.review_status == "approved")))
+
+
+def quotes_waiting_to_release(db: Session, account_id: int, project: Project) -> int:
+    """How many whole quotes (both colours approved) have an upload row
+    waiting on this account. The number the release guard compares."""
+    return (db.query(func.count(func.distinct(SavedPoster.master_title_id)))
+              .select_from(UploadTracking)
+              .join(SavedPoster, UploadTracking.saved_poster_id == SavedPoster.id)
+              .join(ProcessedImage, UploadTracking.processed_image_id == ProcessedImage.id)
+              .filter(UploadTracking.account_id == account_id,
+                      UploadTracking.project_id == project.id,
+                      UploadTracking.status.in_(("pending", "failed")),
+                      SavedPoster.deleted_at.is_(None),
+                      SavedPoster.variant.isnot(None),
+                      or_(SavedPoster.pipeline_status.is_(None),
+                          SavedPoster.pipeline_status != "unusable"),
+                      ProcessedImage.is_current == 1,
+                      ProcessedImage.review_status == "approved",
+                      _pair_released())
+              .scalar() or 0)
+
+
+def release_guard_open(db: Session, account_id: int, project: Project) -> bool:
+    """
+    THE ONE CONDITION WHERE QUOTE UPLOADS ARE RELEASED (owner, 2026-12-07).
+
+    A project with W/B pairs starts uploading only when at least
+    `quotes_min_release` whole quotes are waiting (default 5 = 10 uploads),
+    so the colour pattern never breaks at the end of a batch or when a
+    re-render slots back in. 1 = off. A project with no paired posters has
+    nothing waiting here (0) and is never held — that is travel.
+    """
+    try:
+        minimum = int(get_setting(db, "quotes_min_release", project=project) or 1)
+    except (TypeError, ValueError):
+        minimum = 1
+    if minimum <= 1:
+        return True
+    waiting = quotes_waiting_to_release(db, account_id, project)
+    return waiting == 0 or waiting >= minimum
+
+
 def claim_upload_batch(
     db: Session, *, node: str, account_id: Optional[int] = None,
     limit: Optional[int] = None, project_id: Optional[int] = None,
@@ -4084,6 +4241,10 @@ def claim_upload_batch(
             # run_mode is per project: one may be paused while another runs.
             if not intake_open(db, candidate_project):
                 continue
+            # The quote posters' release guard: too few whole quotes waiting
+            # and this project's run does not start (quotes_min_release).
+            if not release_guard_open(db, account.id, candidate_project):
+                continue
             waited = _oldest_upload_wait(db, account.id, pid)
             if waited is None:
                 continue
@@ -4152,13 +4313,21 @@ def claim_upload_batch(
                       # with no review gate at all (NULL).
                       ProcessedImage.is_current == 1,
                       or_(ProcessedImage.review_status.is_(None),
-                          ProcessedImage.review_status == "approved"))
+                          ProcessedImage.review_status == "approved"),
+                      # A QUOTE GOES UP AS A WHOLE W/B PAIR (release guard,
+                      # 2026-12-07): its other colour must be approved too.
+                      # Travel posters have no variant and pass unchanged.
+                      _pair_released())
               # THE DELETED LISTINGS GO BACK UP FIRST (owner, 2026-11-01):
               # a relisted row (relist_listing) before everything else, then
               # the usual oldest-saved order within each group. Without it
               # the 417 (saved 12–26 Sep) would interleave with pictures
               # saved on 13 Sep.
+              # QUOTE POSTERS' W/B ORDER (2026-12-07): upload_seq, from the
+              # quote's number (app/quotes.upload_seq_for), comes next when
+              # set. Travel rows are NULL there, so their order is unchanged.
               .order_by(case((UploadTracking.relisted_at.isnot(None), 0), else_=1),
+                        SavedPoster.upload_seq.asc().nullslast(),
                         SavedPoster.original_save_date.asc(),
                         MasterTitle.external_id.asc().nullslast(),
                         UploadTracking.letter_index.asc())
@@ -4208,7 +4377,8 @@ def claim_upload_batch(
                 "filename":     processed.filename,
                 "remote_title": tracking.remote_title,
                 "keywords":     render_keywords(db, title, project=project),
-                "description":  render_description(db, title, project=project),
+                "description":  render_description(db, title, project=project,
+                                                   poster=poster),
                 "letter_index": tracking.letter_index,
                 "attempt":      (tracking.attempts or 0) + 1,
             })

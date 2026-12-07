@@ -4,7 +4,33 @@
 {% from "_macros.html" import info %}
 {% block title %}Review Images · Admin{% endblock %}
 
+{% block head %}
+{# QUOTE POSTERS (2026-12-07): a project whose pictures arrive finished from
+   the quote renderer reviews pages of quotes, one colour each. #}
+{% set quotes = project and project.processor == 'prerendered' %}
+{% if quotes %}
+<style>
+  .quotes-toolbar { gap: 8px; flex-wrap: wrap; align-items: center; }
+  .quotes-mode-rerender.is-on { background: #e9c33d; color: #000; }
+  .quotes-mode-drop.is-on { background: #d64545; color: #fff; }
+  .quotes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+                 gap: 14px; margin-top: 12px; }
+  .quote-card { margin: 0; padding: 6px; border: 4px solid transparent; border-radius: 6px;
+                cursor: pointer; background: var(--panel, transparent); }
+  .quote-card img { width: 100%; max-height: 62vh; object-fit: contain; display: block; }
+  .quote-card figcaption { font-size: 13px; margin-top: 4px; }
+  .quote-card .quote-mark { float: right; }
+  .quote-card.is-keep { border-color: #3a9a5a; }
+  .quote-card.is-rerender { border-color: #e9c33d; }
+  .quote-card.is-drop { border-color: #d64545; opacity: .6; }
+  .quotes-runner { margin-top: 8px; }
+  .quotes-runner-error { white-space: pre-wrap; max-height: 160px; overflow: auto; font-size: 12px; }
+</style>
+{% endif %}
+{% endblock %}
+
 {% block content %}
+{% set quotes = project and project.processor == 'prerendered' %}
 <div class="admin-grid" data-no-global-scroll>
 
   {#
@@ -24,12 +50,18 @@
          closed mid-save). One banner for the whole remainder, not a note
          per poster — the leftovers share a single explanation. #}
       <div class="review-cut-note" data-review-cutnote hidden></div>
+      {% if quotes %}
+      {# What the renderer says it is doing (runner_status.json), the quotes
+         it is re-rendering and the ones parked after three re-renders. #}
+      <div class="quotes-runner muted mono" data-quotes-runner>Renderer: loading…</div>
+      {% endif %}
       {# One obvious way in. The common case is "clear everything waiting",
          so that is the big button; narrowing by date and the rerun queue are
          the side doors. Reworked 2026-09-06 after the owner called the old
          arrangement unintuitive. #}
       <div class="filter-row">
         <button class="btn btn-primary" data-action="review-all">REVIEW&nbsp;EVERYTHING&nbsp;WAITING&nbsp;<span class="mono" data-review-waiting-count></span></button>
+        {% if not quotes %}
         <button class="btn btn-ghost" data-action="review-reruns">JUST&nbsp;THE&nbsp;RERUNS&nbsp;<span data-rerun-count>0</span></button>
         {# Pictures marked LEAVE FOR PHOTOSHOP (8) wait here, OUTSIDE the
            normal queue and its batches, until edited and kept. In this door
@@ -41,8 +73,10 @@
            downloaded from the title search and replaced on FAA by hand. #}
         <button class="btn btn-ghost" data-action="review-reedit"
                 title="Live {{ nouns | default('images', true) }} you took back with RE-EDIT on the title search. Keeping a new picture here does not upload it: download it from the title search and replace it on FineArtAmerica yourself.">RE-EDITS&nbsp;<span data-reedit-count>0</span></button>
+        {% endif %}
         {# The queue order, remembered across visits. Applies to every door
            — the big button, a single day, a range, and the reruns. #}
+        {% if not quotes %}
         <label class="muted mono" style="margin-left:auto; display:flex; align-items:center; gap:6px">
           order
           <select data-review-sort
@@ -52,6 +86,7 @@
             <option value="number">by sheet number</option>
           </select>
         </label>
+        {% endif %}
       </div>
       <div class="filter-row" style="margin-top:10px">
         <span class="muted">…or a narrower slice:</span>
@@ -94,6 +129,41 @@
          seen before SAVE rather than found by it (owner, 2026-10-29, v285).
          It used to be small print beside UNMARK THIS TITLE. #}
       <div class="review-tally mono" data-review-tally></div>
+
+      {% if quotes %}
+      {# Pages of quotes, one colour each, alternating White / Black down
+         the batch (quote_engine/DECISIONS.md "Review"). Pick a tick mode,
+         then click posters; 9 keeps the page and moves on. #}
+      <div data-quotes-grid-wrap>
+        <div class="filter-row quotes-toolbar">
+          <span class="muted">Click marks:</span>
+          <button type="button" class="btn btn-tiny btn-ghost quotes-mode-rerender" data-action="quotes-mode" data-mode="rerun"
+                  title="Then click {{ nouns }}: a new look from the engine for both colours of that quote.">RE-RENDER&nbsp;<span class="mono" data-key-label="rerun">7</span></button>
+          <button type="button" class="btn btn-tiny btn-ghost quotes-mode-drop" data-action="quotes-mode" data-mode="unusable"
+                  title="Then click {{ nouns }}: both colours of that quote are dropped and never uploaded.">DROP&nbsp;<span class="mono">U</span></button>
+          <label class="muted mono">{{ nouns }} per page
+            <select data-quotes-per-page>
+              {% for n in range(2, 11) %}<option value="{{ n }}">{{ n }}</option>{% endfor %}
+            </select>
+          </label>
+          <button type="button" class="btn btn-ghost btn-tiny" data-action="quotes-prev-page">&larr;&nbsp;PAGE</button>
+          <span class="mono" data-quotes-page></span>
+          <button type="button" class="btn btn-ghost btn-tiny" data-action="quotes-next-page">PAGE&nbsp;&rarr;</button>
+          <button type="button" class="btn btn-accent btn-tiny" data-action="quotes-keep-page"
+                  title="Every quote on this page with no mark is kept (both colours), then the next page opens.">KEEP&nbsp;THIS&nbsp;PAGE&nbsp;<span class="mono" data-key-label="keep">9</span></button>
+        </div>
+        <div class="quotes-grid" data-quotes-grid></div>
+        <p class="review-keys quotes-keys muted">
+          <span class="mono" data-key-label="keep">9</span> keep this page and go to the next ·
+          <span class="mono" data-key-label="rerun">7</span> click mode RE-RENDER ·
+          <span class="mono">U</span> click mode DROP ·
+          click a {{ noun }} to mark it, click again to unmark ·
+          <span class="mono">C</span> unmark this page ·
+          <span class="mono">&larr; &rarr;</span> pages.
+          A mark covers both colours of the quote. A quote re-rendered three times without being kept parks itself.
+        </p>
+      </div>
+      {% endif %}
 
       <div class="review-head">
         <div>

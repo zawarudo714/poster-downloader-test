@@ -898,13 +898,19 @@ class MarketplaceUploader:
 
     # ── Single image ───────────────────────────────────────────────────────
 
-    def upload_one(self, item: dict, image_path: Path) -> dict[str, Any]:
+    def upload_one(self, item: dict, image_path: Path, *,
+                   before_submit: Optional[Callable[[], None]] = None) -> dict[str, Any]:
         """
         Take one image through the full form, logging each phase separately.
 
         Per-phase logging is the point: when something breaks you can see it
         was the file input rather than the title field, which tells you exactly
         which selector to fix.
+
+        `before_submit` runs after the text fields and before Submit. The quote
+        project uses it for its per-product steps (its own text picture, size,
+        colour); travel passes nothing and is unchanged. It raises UploadError
+        to stop the listing before anything is published.
         """
         if not image_path.is_file():
             raise UploadError(f"Image not readable at {image_path}. "
@@ -1056,6 +1062,11 @@ class MarketplaceUploader:
             time.sleep(delay)
         mark()
 
+        if before_submit is not None:
+            mark = phase("before_submit")
+            before_submit()
+            mark()
+
         # 5 — submit and verify
         mark = phase("submit")
         self.emit("  → submitting")
@@ -1199,6 +1210,47 @@ class UploadStage:
         self.client.download_processed(item["tracking_id"], fallback)
         return fallback
 
+    def _before_submit(self, uploader: "MarketplaceUploader", account: dict, item: dict,
+                       image_path: Path, storage_root: Path) -> Optional[Callable[[], None]]:
+        """
+        The quote project's extra steps for `upload_one`, or None for every
+        other project (travel is unchanged).
+
+        Quotes put their own transparent text picture on each product, set its
+        orientation, background and size (`quote_products.product_steps`,
+        quote_engine/FAA_UPLOAD_PAGE.md). The text picture sits beside the
+        poster on the Storage Box (`<N>-white.jpg` → `<N>-white-text.png`);
+        when the mount is not readable it is fetched like the poster.
+        """
+        if account.get("project_slug") != "quotes":
+            return None
+        from PIL import Image
+
+        from . import quote_products
+
+        stem = Path(item["storage_path"]).stem
+        colour = stem.rsplit("-", 1)[-1]
+        if colour not in quote_products.PAPER:
+            raise UploadError(f"Quote poster file name must end in -white or -black: {item['storage_path']}")
+        text_png = self._resolve_text_png(item, image_path, storage_root)
+        with Image.open(image_path) as im:       # reads the header only
+            ratio = im.width / im.height
+        quote_products.set_logger(lambda m: uploader.emit(f"  {m}"))
+        return lambda: quote_products.product_steps(uploader.driver, text_png, ratio, colour, True, item)
+
+    def _resolve_text_png(self, item: dict, image_path: Path, storage_root: Path) -> Path:
+        """The quote's text picture: on the storage mount beside the poster, else over HTTP (`?part=text`)."""
+        rel = Path(item["storage_path"])
+        candidate = _drive_root(storage_root) / rel.with_name(rel.stem + "-text.png")
+        try:
+            if candidate.is_file():
+                return candidate
+        except OSError:
+            pass
+        target = self.temp_dir / "upload_cache" / f"{image_path.stem}-text.png"
+        self.client.download_processed(item["tracking_id"], target, part="text")
+        return target
+
     def run_batch(self, *, job_id: Optional[int] = None,
                   account_id: Optional[int] = None,
                   project_id: Optional[int] = None) -> dict:
@@ -1292,7 +1344,8 @@ class UploadStage:
                 )
                 try:
                     image_path = self._resolve_image(item, storage_root)
-                    uploader.upload_one(item, image_path)
+                    uploader.upload_one(item, image_path, before_submit=self._before_submit(
+                        uploader, account, item, image_path, storage_root))
 
                 except UploadError as e:
                     failed += 1
@@ -1644,7 +1697,8 @@ class UploadStage:
             image_path = self._resolve_image(item, storage_root)
             self.client.job_log(
                 job_id, f"Image resolved to {image_path}", progress=20)
-            result = uploader.upload_one(item, image_path)
+            result = uploader.upload_one(item, image_path, before_submit=self._before_submit(
+                uploader, account, item, image_path, storage_root))
             self.client.job_log(
                 job_id, "All phases completed successfully.",
                 level="ok", progress=100)

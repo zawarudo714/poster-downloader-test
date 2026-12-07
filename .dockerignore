@@ -33,6 +33,15 @@ backups/
 *.db-wal
 *.sqlite
 
+# ── Server-side scratch folders and the quote renderer ──────────────────────
+# MEASURED 2026-12-08: the quote memory test folder /opt/poster/render_test
+# (900 MB of sample posters, not in git) went into the web image at v313:
+# 370 MB -> 2.36 GB. Anything made on the server beside the code is not code.
+# render/ has its own image (the `render` service); the web app never runs it.
+render_test/
+render/
+*_test/
+
 # ── History and local tooling ───────────────────────────────────────────────
 .git/
 .gitignore

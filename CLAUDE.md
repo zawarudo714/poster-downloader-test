@@ -24,6 +24,13 @@ The owner is a solo operator, not a developer. Full rules: `docs/PLAIN_WORDS.md`
   (`worker_service/`) needs copying — if it changed, bump `AGENT_VERSION`.
 - If his instruction would break something, say so and stop before building
   (`docs/rules/rule_1b.md`).
+- **Two chats share this repo** (travel = `main`, quote posters = `quotes`).
+  Claim a file before editing it: `python tools/work_claims.py claim main <path>`.
+  The deploy (`--chat quotes` for the quote chat) refuses changed files the
+  deploying chat has not claimed, and a version already in `DEPLOY_LOG.md`.
+- **Owner on autopilot (2026-12-07):** don't disturb him for progress. Only
+  when work is truly blocked on him, launch the screen alert detached:
+  `cmd //c start "" pythonw "../notify_owner.py" "<chat>" "<what you need>"`.
 
 ## Every claim carries its provenance (`docs/PROVENANCE.md`)
 
@@ -52,8 +59,9 @@ Detail: `docs/DOCS_AND_DEPLOY_STATE.md`, `DEPLOY.md`, `docs/SERVER.md`.
 
 ## The server is shared (DECIDED 2026-10-24, `docs/SERVER.md`)
 
-Touch only `/opt/poster`, the Compose project `poster` and its service
-`web`, and port 80. Never `docker system prune` or any prune, never restart
+Touch only `/opt/poster`, the Compose project `poster` and its services
+`web` and `render` (the quote renderer, always capped: `DECIDED 2026-12-07`),
+and port 80. Never `docker system prune` or any prune, never restart
 Docker, reboot, change the firewall or SSH, or upgrade the OS.
 
 ## Money and the marketplace

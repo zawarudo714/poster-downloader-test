@@ -10,7 +10,10 @@ the one pushed AND /healthz must report the APP_VERSION in app/config.py.
 Only then are DEPLOY_LOG.md and PENDING_DEPLOY.md written, through the very
 function the window uses (deploy_gui.record_deploy).
 
-    python tools/deploy_cli.py "v294: what changed"
+    python tools/deploy_cli.py "v294: what changed" [--chat quotes]
+
+Refuses when a changed file is not claimed by the deploying chat
+(tools/work_claims.py) or when APP_VERSION is already in DEPLOY_LOG.md.
 
 Production only (origin -> 178.105.34.144). Stops at the first failure.
 """
@@ -47,6 +50,19 @@ def run(args, **kw):
     return r.returncode, out
 
 
+def changed_files():
+    """Every path `git add -A` would ship: modified, new and deleted."""
+    out = subprocess.run(["git", "status", "--porcelain", "-uall"], cwd=REPO,
+                         capture_output=True, text=True, encoding="utf-8").stdout
+    paths = []
+    for line in out.splitlines():
+        path = line[3:]
+        if " -> " in path:
+            path = path.split(" -> ", 1)[1]
+        paths.append(path.strip().strip('"'))
+    return paths
+
+
 def fail(why):
     emit(why, "err")
     emit("NOT deployed and NOT recorded.", "err")
@@ -57,10 +73,37 @@ def main():
     # A Windows console or a redirect defaults to cp1252, which cannot print
     # the server's output and stopped the first run before it did anything.
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    if len(sys.argv) < 2 or not sys.argv[1].strip():
-        fail('Give a commit message: python tools/deploy_cli.py "vNNN: what changed"')
-    message = sys.argv[1].strip()
+    args = sys.argv[1:]
+    chat = "main"
+    if "--chat" in args:
+        at = args.index("--chat")
+        if at + 1 >= len(args):
+            fail("--chat needs a name, for example --chat quotes")
+        chat = args[at + 1]
+        del args[at:at + 2]
+    if not args or not args[0].strip():
+        fail('Give a commit message: python tools/deploy_cli.py "vNNN: what changed" [--chat quotes]')
+    message = args[0].strip()
     version = local_app_version(REPO)
+
+    # Two chats share this repository and `git add -A` below ships every
+    # changed file, so a deploy may only carry files the deploying chat has
+    # claimed (tools/work_claims.py, DECIDED 2026-12-07).
+    import work_claims
+    changed = changed_files()
+    emit(f"Deploying as chat '{chat}'. Changed files ({len(changed)}):")
+    for path in changed:
+        emit("   " + path)
+    blocked = work_claims.problems(chat, changed)
+    if blocked:
+        fail("these changed files are not this chat's to deploy:\n   "
+             + "\n   ".join(blocked)
+             + f"\nClaim your own with: python tools/work_claims.py claim {chat} <path>."
+             " A file another chat holds waits for that chat's deploy.")
+    log = (HERE / "DEPLOY_LOG.md").read_text(encoding="utf-8")
+    if version and f"· v{version} ·" in log:
+        fail(f"v{version} is already in DEPLOY_LOG.md: bump APP_VERSION in app/config.py "
+             "(the other chat may have deployed it).")
 
     code, _ = run([sys.executable, "tools/preflight.py"])
     if code != 0:
@@ -103,6 +146,7 @@ def main():
 
     emit(f"Live: v{live} at {sha[:8]} — matches what was pushed.")
     record_deploy(HOST, sha, version, message, emit)
+    emit(f"Released {work_claims.release(chat)} claim(s) of chat '{chat}'.")
     speed_sweep()
 
 

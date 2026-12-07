@@ -29,7 +29,11 @@ nothing else on the box:**
 
   * the folder `/opt/poster` (code, `docker-compose.yml`, `.env`) and
     everything under `/opt/poster/data` (database, pictures, backups);
-  * the Docker Compose project `poster` and its one service, `web`;
+  * the Docker Compose project `poster` and its services: `web`, and
+    `render` (the quote-poster renderer, `DECIDED 2026-12-07`: always capped
+    at about 1 core and 2 GB of memory, lowest CPU priority, and set to be
+    stopped first when memory runs short (oom_score_adj), so it can
+    never take either site down; not built yet);
   * port **80** on the host (`"80:8000"` in `docker-compose.yml`).
 
 Anything else on the server — another folder under `/opt`, another

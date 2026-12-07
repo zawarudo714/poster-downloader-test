@@ -5,6 +5,31 @@ A replaced decision stays here, marked SUPERSEDED, never deleted.
 Older decisions are tagged `DECIDED <date>` where they apply (in the docs and
 in `AUDIT.md`); search for `DECIDED` to find them.
 
+- 2026-12-07 · DEPLOY LOCK (v312): two chats now change this repo and
+  `deploy_cli.py` commits every changed file, so a deploy may only carry
+  files the deploying chat claimed (`tools/work_claims.py`); `*.md` and
+  `app/config.py` are shared. It also refuses an APP_VERSION already in
+  `DEPLOY_LOG.md`, and a good deploy releases that chat's claims · owner
+  "GO" on the plan, after the quote chat was agreed · `tools/test_work_claims.py`
+  (16 checks, 4 sabotages red). `deploy_gui.py` has no such check; the owner
+  no longer deploys by hand.
+
+- 2026-12-07 · The owner works on autopilot: chats don't disturb him for
+  progress. When truly blocked on him, a chat launches `../notify_owner.py`,
+  a full-screen alert on top of everything with three beeps, logged to
+  `notify_log.txt` · owner: "hijack my screen if it really needs my input"
+
+- 2026-12-07 · The quote-poster renderer may run on the shared server as a
+  SECOND service, `render`, in the Compose project `poster` (folder
+  `/opt/poster`), capped at about 1 core and 2 GB of memory (raised from 1.5 GB the same
+  day, owner: "ok 2gb"; the renderer is set to be stopped first when memory
+  runs short, because the server has no swap), at the lowest
+  CPU priority, one worker, nonstop. No other machine (owner: "sticking to
+  the hetzner server"). Full-size files go straight to the Storage Box;
+  the server keeps only small previews. Measured that day: 3.7 GB total,
+  poster web 446 MB, the study site about 150 MB · owner: "Yes, capped
+  container" · `docs/SERVER.md`, `quote_engine/REQUESTS_TO_ENGINE.md`
+
 - 2026-12-05 · The daily upload run's window is opened by the node's first
   "how much room" question of the period too, and outside the window that
   answer is 0 (v311). v308 opened it only on a request for uploads, which

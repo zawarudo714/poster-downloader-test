@@ -65,3 +65,6 @@ worker_service/unsent_receipts.json
 
 # The Junique tools keep their record, Chrome profile and screenshots on the laptop (2026-11-05).
 tools/junique/local/
+
+# Which chat is changing which file (tools/work_claims.py); local only.
+tools/.work_claims.json

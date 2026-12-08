@@ -1055,6 +1055,15 @@ class UploadAccount(Base):
     # That combination is unreadable from outside.
     earnings_paused_until = Column(DateTime, nullable=True)
     earnings_pause_reason = Column(Text, nullable=True)
+    # ── Where OUR trading starts on this account ────────────────────────
+    # A reused account keeps the old owner's sales. Rows dated before this
+    # are previous business: counted in the balance, never matched, never
+    # listed as unmatched, never in WHAT SOLD. Per account because two
+    # reused accounts started on different days (travel 2026-09-01, quotes
+    # 2026-12-08), and one shared date hid months of real travel sales.
+    # NULL falls back to the site-wide `earnings_start_date`. The one reader
+    # is earnings.matching.start_dates().
+    sales_start_on        = Column(Date, nullable=True)
 
     # ── Banned ──────────────────────────────────────────────────────────
     # A pause is temporary and self-clearing; a ban is neither. When a
@@ -1725,6 +1734,10 @@ class ListingSweep(Base):
     # stalled sweep retry a few times and then give up saying so, rather
     # than sitting "running" for ever with nothing working on it.
     attempts    = Column(Integer, nullable=False, default=0)
+
+    # ONE ACCOUNT (owner, 2026-12-08): the account this sweep checks, or NULL
+    # for every account. listing_check.sweep_scope() is the only reader.
+    account_id  = Column(Integer, ForeignKey("upload_accounts.id"), nullable=True)
 
 
 # PROMPT TEST MODE's three tables (prompt_test_prompts, _rounds, _items)

@@ -182,9 +182,16 @@
         (c.never
           ? '<p class="muted">' + c.never + ' of them have never been checked.</p>'
           : '') +
-        '<p><button class="btn btn-accent" data-action="start" type="button"'
-        + (c.in_scope ? '' : ' disabled') + '>CHECK ALL ' + (c.in_scope || 0)
-        + '</button></p>' +
+        // ONE ACCOUNT OR ALL (owner, 2026-12-08): pick an account to check
+        // only its listings; "All accounts" is the old behaviour.
+        '<p><select data-sweep-account>'
+        + '<option value="">All accounts (' + (c.in_scope || 0) + ')</option>'
+        + (data.accounts || []).filter(function (x) { return x.ready; }).map(function (x) {
+            return '<option value="' + x.id + '"' + (x.claimed ? '' : ' disabled') + '>'
+              + esc(x.name) + ' (' + (x.claimed || 0) + ')</option>';
+          }).join('')
+        + '</select> <button class="btn btn-accent" data-action="start" type="button"'
+        + (c.in_scope ? '' : ' disabled') + '>CHECK</button></p>' +
         // ── THE ESTIMATE USES A MEASURED RATE, NOT A GUESSED ONE ────────
         //
         // 1.1s per request was measured from the worker machine on
@@ -537,8 +544,13 @@
 
     var a = t.dataset.action;
     if (a === 'start') {
-      act(API + '/start', {},
-          'Check every listing now?\n\nIt only reads pages — nothing on the '
+      var pick = document.querySelector('[data-sweep-account]');
+      var accId = pick && pick.value ? parseInt(pick.value, 10) : null;
+      var accName = accId ? pick.options[pick.selectedIndex].text : '';
+      act(API + '/start', { account_id: accId },
+          (accId ? 'Check the listings of ' + accName + ' now?'
+                 : 'Check every listing on every account now?')
+          + '\n\nIt only reads pages — nothing on the '
           + 'marketplace changes, and processing and uploads keep running in'
           + 'between.',
           function (r) {

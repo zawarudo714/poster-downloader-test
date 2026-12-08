@@ -133,6 +133,24 @@ def accounts(db: Session) -> list[UploadAccount]:
             if (a.target_site or "").lower() == MARKETPLACE]
 
 
+def sweep_scope(sweep: Optional[ListingSweep]) -> Optional[int]:
+    """The one account a sweep covers, or None for every account.
+    ONE ACCOUNT AT A TIME (owner, 2026-12-08): "if i need to confirm
+    something in one account or the other". Every function below that
+    looks at a sweep's rows narrows through this, so a one-account sweep can
+    never count, check or alarm on another account's listings."""
+    return getattr(sweep, "account_id", None) if sweep is not None else None
+
+
+def scope_label(db: Session, sweep: Optional[ListingSweep]) -> str:
+    """'Inner Eye Press: ' for a one-account sweep, '' for all accounts."""
+    aid = sweep_scope(sweep)
+    if aid is None:
+        return ""
+    acc = db.get(UploadAccount, aid)
+    return f"{acc.name if acc else f'account #{aid}'}: "
+
+
 def ready(db: Session) -> tuple[list[UploadAccount], list[UploadAccount]]:
     """
     (can be swept, cannot) — split by whether the artist name is on file.
@@ -157,6 +175,8 @@ def sweepable(db: Session, sweep: Optional[ListingSweep] = None) -> list[UploadT
     deactivation stage counted its accounts by hand.
     """
     names = {a.id for a in ready(db)[0]}
+    if sweep_scope(sweep) is not None:
+        names &= {sweep_scope(sweep)}
     if not names:
         return []
 
@@ -315,6 +335,8 @@ def artist_name_suspect(db: Session, sweep: ListingSweep) -> list[dict]:
 
     out = []
     for account in ready(db)[0]:
+        if sweep_scope(sweep) not in (None, account.id):
+            continue
         rows = [r for r in db.query(UploadTracking)
                               .filter(UploadTracking.account_id == account.id,
                                       UploadTracking.listing_checked_at.isnot(None))
@@ -475,6 +497,9 @@ def counts(db: Session, sweep: Optional[ListingSweep] = None) -> dict:
                       UploadTracking.status.in_(CLAIMS_LIVE)).all())
     have, missing = ready(db)
     scope = {a.id for a in have}
+    if sweep_scope(sweep) is not None:           # a one-account sweep reports that account only
+        scope &= {sweep_scope(sweep)}
+        rows = [r for r in rows if r.account_id == sweep_scope(sweep)]
 
     in_scope = [r for r in rows if r.account_id in scope]
     this_run = ([r for r in in_scope

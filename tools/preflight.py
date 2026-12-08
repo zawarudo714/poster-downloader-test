@@ -3505,9 +3505,10 @@ def check_no_magic_absent_value() -> None:
 # through between 00:00 and 03:00 Nairobi and now counts the last 24 hours.)
 DAY_BOUNDARY_ALLOWED = {
     # A date the owner typed as "the business starts here", compared with
-    # marketplace sale dates; an hour either side changes nothing.
-    ("app/earnings/service.py",
-     "start = max(start, datetime.combine(starts_on, datetime.min.time()))"),
+    # marketplace sale dates; an hour either side changes nothing. It must be
+    # the NAIVE midnight so the SQL queue agrees with the matcher's .date().
+    ("app/earnings/matching.py",
+     "return datetime.combine(day, datetime.min.time())"),
     # The Usage tab counts UTC days on purpose: OpenAI's usage page buckets
     # spend by UTC day, and the two must agree to be compared (v292).
     ("app/ai_usage.py",

@@ -1092,6 +1092,7 @@ def listing_chunk_done(
     if not sent:
         tally = LC.counts(db, sweep)
         LC.finish(db, sweep, status="done", note=(
+            LC.scope_label(db, sweep) +
             f"Checked {tally['checked_this_run']} listing(s): "
             f"{tally['live']} still there, {tally['gone']} removed"
             + (f", {tally['no_page']} with no page at that address"

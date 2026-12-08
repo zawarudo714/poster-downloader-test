@@ -1306,14 +1306,16 @@ def by_design(db: Session, *, marketplace: Optional[str] = None,
     # anyway (2026-09-10). The comment on `is_previous_business` claimed
     # three screens shared the rule; only two did, and prose asserting a
     # thing does not make it so.
-    from .matching import _start_date
-    starts_on = _start_date(db)
-    if starts_on is not None:
-        start = max(start, datetime.combine(starts_on, datetime.min.time()))
+    #
+    # PER ACCOUNT since 2026-12-08: each account has its own start date, so
+    # the cutoff is an SQL condition from the one decider, not one date.
+    from .matching import start_dates
+    ours = start_dates(db).sql_ours()
 
     rows = (
         _filtered(db, marketplace=marketplace, account_ids=account_ids, since=start)
         .filter(LedgerEntry.entry_type.in_(("sale", "refund")))
+        .filter(ours)
         .all()
     )
 
@@ -1458,6 +1460,9 @@ def accounts_overview(db: Session) -> list[dict]:
                 CAPABILITIES.get(marketplace, {}).get("sales")),
             "banned": bool(a.banned_at),
             "sales": int(totals.get(a.id, 0) or 0),
+            # This account's own MY SALES START ON day; blank = site-wide.
+            "sales_start_on": (a.sales_start_on.isoformat()
+                               if a.sales_start_on else None),
             "last_read": (a.last_earnings_read_at.isoformat()
                           if getattr(a, "last_earnings_read_at", None) else None),
         })

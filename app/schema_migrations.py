@@ -236,6 +236,12 @@ NEW_COLUMNS: list[tuple[str, str, str]] = [
     ("saved_posters",    "variant",        "VARCHAR(4)"),
     ("saved_posters",    "upload_seq",     "INTEGER"),
     ("saved_posters",    "description",    "TEXT"),
+    # SALES START PER ACCOUNT (2026-12-08). NULL on every existing account is
+    # the truth: each one keeps using the site-wide earnings_start_date.
+    ("upload_accounts",  "sales_start_on", "DATE"),
+    # LISTING CHECK FOR ONE ACCOUNT (2026-12-08). NULL = every account, which
+    # is what every sweep so far was.
+    ("listing_sweeps",   "account_id",     "INTEGER"),
 ]
 
 # ════════════════════════════════════════════════════════════════════════════

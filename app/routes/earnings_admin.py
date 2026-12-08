@@ -277,6 +277,50 @@ def api_match(
     return JSONResponse({"ok": True, "resolved": fixed})
 
 
+@router.post("/api/earnings/accounts/{account_id}/sales-start")
+def api_account_sales_start(
+    account_id: int,
+    payload: dict = Body(...),
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """
+    Set ONE account's MY SALES START ON day (`sales_start_on`).
+
+    Per account because two reused accounts started on different days
+    (2026-12-08). A blank value clears it, and the account then uses the
+    site-wide `earnings_start_date` again. A value that is not a real
+    YYYY-MM-DD day is refused rather than stored, so nothing unreadable
+    reaches the matcher from here.
+    """
+    from datetime import date as _date
+
+    account = db.query(UploadAccount).filter_by(id=account_id).first()
+    if account is None:
+        raise HTTPException(404, "That account no longer exists.")
+    raw = str(payload.get("sales_start_on") or "").strip()
+    if raw:
+        try:
+            new_day = _date.fromisoformat(raw)
+        except ValueError:
+            raise HTTPException(400, "The date must look like 2026-12-08.")
+    else:
+        new_day = None
+
+    old_day = account.sales_start_on
+    account.sales_start_on = new_day
+    log_activity(db, user=admin, action="earnings_sales_start_set",
+                 target_type="upload_account", target_id=account.id,
+                 details={"account": account.name,
+                          "old": old_day.isoformat() if old_day else None,
+                          "new": new_day.isoformat() if new_day else None})
+    db.commit()
+    return JSONResponse({
+        "ok": True, "account_id": account.id,
+        "sales_start_on": new_day.isoformat() if new_day else None,
+    })
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 #  READING NOW
 # ═══════════════════════════════════════════════════════════════════════════

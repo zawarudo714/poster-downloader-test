@@ -387,6 +387,30 @@
         : 'all ' + list.length + ' accounts';
   }
 
+  // ── MY SALES START ON, one per account (2026-12-08) ──────────────────
+  // Two reused accounts started on different days, so each account carries
+  // its own date. Blank means "use the ANY ACCOUNT box". Only accounts that
+  // publish sales are listed: a totals-only account has no rows to cut.
+  function renderStartDates(list) {
+    var box = q('[data-start-accounts]');
+    if (!box) return;
+    // Never redraw a box you are typing into.
+    if (box.contains(document.activeElement)) return;
+    var rows = list.filter(function (a) { return a.publishes_sales; });
+    box.innerHTML = rows.map(function (a) {
+      return '<div class="filter-row" style="gap:8px; flex-wrap:wrap; margin-bottom:4px">' +
+        '<label>' + esc(a.name) + ' <span class="muted">(' +
+        esc(a.marketplace || '—') + ')</span> ' +
+        '<input type="date" data-account-start="' + a.id + '" value="' +
+        esc(a.sales_start_on || '') + '"></label>' +
+        '<button class="btn btn-accent btn-tiny" type="button" ' +
+        'data-save-account-start="' + a.id + '">SAVE</button>' +
+        '<span class="muted" data-account-start-status="' + a.id + '">' +
+        (a.sales_start_on ? '' : 'blank: uses the box below') + '</span>' +
+        '</div>';
+    }).join('') || '<span class="muted">No account publishes sales yet.</span>';
+  }
+
   // ── Designs ──────────────────────────────────────────────────────────
   function renderDesigns(rows) {
     var el = q('[data-designs]');
@@ -512,6 +536,7 @@
       renderNextPayout(data.next_payout, data.reconcile,
                        data.capabilities || {});
       renderAccounts(data.accounts);
+      renderStartDates(data.accounts || []);
       fillMarketplaceChoices(data.known_marketplaces || []);
     } catch (e) {
       root.innerHTML = '<p class="muted">Could not load earnings: ' +
@@ -617,7 +642,8 @@
   });
 
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-action], [data-read-account]');
+    var t = e.target.closest(
+      '[data-action], [data-read-account], [data-save-account-start]');
     if (!t) return;
 
     if (t.dataset.action === 'toggle-accounts') {
@@ -660,13 +686,33 @@
         scope: 'global',
         settings: { earnings_start_date: q('[data-earnings-start]').value.trim() }
       }).then(function () {
-        sstat.textContent = 'Saved. Sales before this date are now treated as '
-          + 'previous business.';
+        sstat.textContent = 'Saved. On accounts without their own date, sales '
+          + 'before this date are now treated as previous business.';
         loadSchedule();
         // The unmatched list is the thing this changes, so redraw it rather
         // than leaving the old one on screen looking like nothing happened.
         loadUnmatched();
       }).catch(function (e) { sstat.textContent = 'Failed: ' + e.message; });
+      return;
+    }
+    if (t.dataset.saveAccountStart) {
+      var aid = t.dataset.saveAccountStart;
+      var astat = q('[data-account-start-status="' + aid + '"]');
+      var input = q('[data-account-start="' + aid + '"]');
+      astat.textContent = 'Saving…';
+      // One literal path, so preflight's route-caller check can see it.
+      postJSON(`${API}/accounts/${Number(aid)}/sales-start`,
+               { sales_start_on: input.value.trim() })
+        .then(function (res) {
+          astat.textContent = res.sales_start_on
+            ? 'Saved. Sales before ' + res.sales_start_on +
+              ' on this account are previous business.'
+            : 'Cleared. This account uses the box below.';
+          // The lists this changes, redrawn so the change is visible.
+          loadUnmatched();
+          loadDesigns();
+        })
+        .catch(function (e) { astat.textContent = 'Failed: ' + e.message; });
       return;
     }
     if (t.dataset.action === 'rearm') {

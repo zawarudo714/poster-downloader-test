@@ -47,14 +47,15 @@ than against the individual sale.
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, datetime
 from typing import Optional
 
 from sqlalchemy import true as sa_true
 from sqlalchemy.orm import Session
 
 from ..models import (
-    LedgerEntry, MasterTitle, SavedPoster, TitleAlias, UploadTracking,
+    LedgerEntry, MasterTitle, SavedPoster, TitleAlias, UploadAccount,
+    UploadTracking,
 )
 
 
@@ -135,7 +136,9 @@ class MatchIndex:
         # matches anything, so putting it here means no caller can forget to
         # pass it — the shape that let the AUTOMATIC tickbox be read by three
         # buttons and dropped by a fourth.
-        self.starts_on = _start_date(db)
+        #
+        # PER ACCOUNT since 2026-12-08: see StartDates.
+        self.starts = start_dates(db)
 
         # Corrections you made. Keyed on the RAW name, because an alias is a
         # decision about a specific string rather than a derivation.
@@ -228,25 +231,104 @@ class MatchIndex:
         return None, None
 
 
-def _start_date(db: Session):
-    """
-    The day our own trading begins on this marketplace, or None for all of it.
-
-    Read here rather than in each caller so there is one place that decides
-    what a blank or an unreadable value means: no cutoff at all, which never
-    hides anything and is the safe direction to be wrong in.
-    """
-    from ..pipeline import get_setting
-    raw = str(get_setting(db, "earnings_start_date") or "").strip()
-    if not raw:
+def _parse_day(raw) -> Optional[date]:
+    """A stored day, or None. Blank or unreadable means NO cutoff, which
+    never hides anything and is the safe direction to be wrong in."""
+    if raw is None:
+        return None
+    if isinstance(raw, date):
+        return raw
+    text_value = str(raw).strip()[:10]
+    if not text_value:
         return None
     try:
-        return date.fromisoformat(raw)
+        return date.fromisoformat(text_value)
     except ValueError:
         return None
 
 
-def is_previous_business(entry: LedgerEntry, starts_on) -> bool:
+def _start_date(db: Session):
+    """The SITE-WIDE start date (`earnings_start_date`), or None. Only the
+    fallback now: use `start_dates(db)` to ask about a row."""
+    from ..pipeline import get_setting
+    return _parse_day(get_setting(db, "earnings_start_date"))
+
+
+class StartDates:
+    """
+    Where our own trading starts, PER ACCOUNT — the one place that decides it.
+
+    A row's start date is its account's `sales_start_on` if set, else the
+    site-wide `earnings_start_date`, else none. Per account because the
+    owner runs two reused FineArtAmerica accounts that started on different
+    days (2026-12-08): one shared date either hid three months of real
+    travel sales or let the old quotes account's sales through.
+
+    An account whose own value is set but unreadable gets NO cutoff rather
+    than the site-wide one: the owner meant this account to have its own
+    date, and hiding nothing is the safe way to be wrong.
+
+    Built once (one query) and asked many times, so the matcher's loop and
+    the two SQL screens never query per row.
+    """
+
+    def __init__(self, site: Optional[date], by_account: dict):
+        self.site = site
+        # account id -> its own day, or None for "set but unreadable".
+        # Accounts with no own value are simply absent.
+        self.by_account = by_account
+
+    def for_account(self, account_id) -> Optional[date]:
+        if account_id in self.by_account:
+            return self.by_account[account_id]
+        return self.site
+
+    def sql_ours(self):
+        """
+        An SQL condition, true for ledger rows that are NOT previous
+        business. The same rule as `is_previous_business`, written for a
+        WHERE clause: `occurred_at.date() < day` is `occurred_at < midnight`.
+        """
+        from sqlalchemy import and_, or_
+        acct, when = LedgerEntry.account_id, LedgerEntry.occurred_at
+        parts = []
+        for account_id, day in self.by_account.items():
+            parts.append(and_(acct == account_id, when >= _midnight(day))
+                         if day else acct == account_id)
+        rest = (acct.notin_(list(self.by_account)) if self.by_account
+                else sa_true())
+        parts.append(and_(rest, when >= _midnight(self.site))
+                     if self.site else rest)
+        return or_(*parts)
+
+
+def _midnight(day: date):
+    # The stored occurred_at is compared as written, and the matcher compares
+    # its .date() — so the SQL edge must be that same naive midnight, or the
+    # queue and the matcher disagree about rows on the boundary day.
+    return datetime.combine(day, datetime.min.time())
+
+
+def start_dates(db: Session) -> StartDates:
+    """Read every account's own start date and the site-wide fallback."""
+    from sqlalchemy import String, type_coerce
+    rows = (
+        db.query(UploadAccount.id,
+                 # Read as text so a hand-typed bad value reaches _parse_day
+                 # instead of crashing the Date converter on the way out.
+                 type_coerce(UploadAccount.sales_start_on, String))
+          .filter(UploadAccount.sales_start_on.isnot(None))
+          .all()
+    )
+    by_account = {}
+    for account_id, raw in rows:
+        if raw is None or not str(raw).strip():
+            continue                       # blank = not set = fallback
+        by_account[account_id] = _parse_day(raw)
+    return StartDates(_start_date(db), by_account)
+
+
+def is_previous_business(entry: LedgerEntry, starts) -> bool:
     """
     Is this row from before we started, and therefore not ours to name?
 
@@ -254,8 +336,8 @@ def is_previous_business(entry: LedgerEntry, starts_on) -> bool:
     places need the same answer — the matcher, the unmatched work queue, and
     the WHAT SOLD table on the Earnings screen. That sentence was written
     before the third one existed: WHAT SOLD ignored the date for a week and
-    kept listing the previous owner's albums (2026-09-10). It reads the same
-    `_start_date` now. A rule written three times is a rule that drifts, and
+    kept listing the previous owner's albums (2026-09-10). All three read
+    `start_dates(db)` now (per account since 2026-12-08). A rule written three times is a rule that drifts, and
     a rule CLAIMED in three places while living in two is worse.
 
     A row with no date is NEVER previous business. Refusing to classify
@@ -263,6 +345,10 @@ def is_previous_business(entry: LedgerEntry, starts_on) -> bool:
     guess: an unmatched row is visible and fixable, while one wrongly filed
     as history is invisible.
     """
+    # `starts` is the StartDates for every account; a bare date (or None)
+    # is still accepted and applies to every row.
+    starts_on = (starts.for_account(entry.account_id)
+                 if isinstance(starts, StartDates) else starts)
     if starts_on is None or entry.occurred_at is None:
         return False
     when = entry.occurred_at
@@ -276,8 +362,8 @@ def match_entry(db: Session, entry: LedgerEntry,
         return False
     idx = index or MatchIndex(db, entry.marketplace)
     # Previous business is imported and counted, never matched. See the note
-    # on MatchIndex.starts_on for why the date rides on the index.
-    if is_previous_business(entry, idx.starts_on):
+    # on MatchIndex.starts for why the date rides on the index.
+    if is_previous_business(entry, idx.starts):
         return False
     title_id, how = idx.lookup(entry.artwork_name)
     if not title_id:
@@ -358,7 +444,8 @@ def unmatched_summary(db: Session, limit: int = 200) -> list[dict]:
     # never match a design we own, so listing them would fill this queue with
     # decisions nobody can make — and a queue you cannot finish is one that
     # stops being read, which is how a real unmatched sale would go unnoticed.
-    starts_on = _start_date(db)
+    # Per account, as one SQL condition: StartDates.sql_ours.
+    ours = start_dates(db).sql_ours()
 
     rows = (
         db.query(
@@ -370,8 +457,7 @@ def unmatched_summary(db: Session, limit: int = 200) -> list[dict]:
         .filter(LedgerEntry.master_title_id.is_(None),
                 LedgerEntry.entry_type == "sale",
                 LedgerEntry.artwork_name.isnot(None))
-        .filter(LedgerEntry.occurred_at >= starts_on
-                if starts_on else sa_true())
+        .filter(ours)
         .group_by(LedgerEntry.marketplace, LedgerEntry.artwork_name)
         .order_by(func.count(LedgerEntry.id).desc())
         .limit(limit)

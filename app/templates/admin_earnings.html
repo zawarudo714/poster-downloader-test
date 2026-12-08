@@ -71,18 +71,26 @@
       <div class="filter-row" style="gap:8px; flex-wrap:wrap; margin-top:12px;
                                      border-top:1px solid rgba(255,255,255,.06);
                                      padding-top:12px">
-        <label>MY&nbsp;SALES&nbsp;START&nbsp;ON
+        <strong>MY&nbsp;SALES&nbsp;START&nbsp;ON</strong>
+      </div>
+      {# One date PER ACCOUNT (2026-12-08): two reused accounts started on
+         different days. Filled by renderStartDates() from the accounts list. #}
+      <div data-start-accounts style="margin-top:6px"></div>
+      <div class="filter-row" style="gap:8px; flex-wrap:wrap; margin-top:6px">
+        <label>ANY&nbsp;ACCOUNT&nbsp;WITHOUT&nbsp;ITS&nbsp;OWN&nbsp;DATE
           <input type="date" data-earnings-start>
         </label>
         <button class="btn btn-accent btn-tiny" data-action="save-start" type="button">SAVE</button>
         <span class="muted" data-start-status></span>
       </div>
       <p class="muted" style="margin-top:6px">
-        Only needed if this marketplace account sold something else before
-        you rebranded it. Sales before this date are still counted in your
-        balance and your next payout — nothing is thrown away — but they are
-        left off the "could not match" list, because they were never your
-        posters. Leave it blank if the account has only ever sold your work.
+        Only needed if a marketplace account sold something else before
+        you rebranded it. Sales before that account's date are still counted
+        in your balance and your next payout — nothing is thrown away — but
+        they are left off the "could not match" list and WHAT SOLD, because
+        they were never your posters. An account left blank uses the last
+        box. Leave everything blank if the accounts have only ever sold your
+        work.
       </p>
     </div>
 

@@ -102,7 +102,7 @@ def api_overview(admin=Depends(require_admin), db: Session = Depends(get_db)):
         # presents an old log as if it were happening now.
         "machine": _last_machine(db, sweep),
         "history": [{
-            "id": s.id, "status": s.status,
+            "id": s.id, "status": s.status, "account_id": LC.sweep_scope(s),
             "started_at": s.started_at.isoformat() if s.started_at else None,
             "finished_at": s.finished_at.isoformat() if s.finished_at else None,
             "note": s.note or "",
@@ -286,9 +286,12 @@ def dispatch_chunk(db: Session, sweep: ListingSweep, *, by: str) -> int:
 
 
 @router.post("/api/listings/start")
-def api_start(admin=Depends(require_admin), db: Session = Depends(get_db)):
+def api_start(payload: dict = Body(default={}), admin=Depends(require_admin),
+              db: Session = Depends(get_db)):
     """
     Begin a sweep. Manual only — there is no schedule, by instruction.
+    `account_id` (optional, owner 2026-12-08): check ONE account's listings
+    only; absent or null = every account, as before.
     """
     if LC.active(db) is not None:
         raise HTTPException(409, "A sweep is already running.")
@@ -298,8 +301,22 @@ def api_start(admin=Depends(require_admin), db: Session = Depends(get_db)):
         raise HTTPException(
             409, "No account has an artist name on file, so no address can "
                  "be built. Add one to each account first.")
+    account_id = (payload or {}).get("account_id")
+    if account_id not in (None, ""):
+        try:
+            account_id = int(account_id)
+        except (TypeError, ValueError):
+            raise HTTPException(400, "account_id must be a number.")
+        if account_id not in {a.id for a in have}:
+            raise HTTPException(
+                409, "That account has no artist name on file (or is not a "
+                     "FineArtAmerica account), so its addresses cannot be built.")
+        have, missing = [a for a in have if a.id == account_id], []
+    else:
+        account_id = None
 
-    sweep = ListingSweep(marketplace=LC.MARKETPLACE, started_by=admin.username)
+    sweep = ListingSweep(marketplace=LC.MARKETPLACE, started_by=admin.username,
+                         account_id=account_id)
     db.add(sweep)
     db.flush()
 
@@ -310,11 +327,14 @@ def api_start(admin=Depends(require_admin), db: Session = Depends(get_db)):
         db.commit()
         return JSONResponse({"ok": True, "sweep": sweep.id, "queued": 0})
 
-    total = len(LC.sweepable(db, sweep)) + sent
-    sweep.note = f"Checking {total} listing(s), {sent} at a time."
+    # Handed-out rows stay "sweepable" until the node reports them, so they
+    # are already in this list; adding `sent` counted them twice (found 2026-12-08).
+    total = len(LC.sweepable(db, sweep))
+    sweep.note = LC.scope_label(db, sweep) + f"Checking {total} listing(s), {sent} at a time."
     log_activity(db, user=admin, action="listing_sweep_started",
                  target_type="listing_sweep", target_id=sweep.id,
                  details={"listings": total, "accounts": len(have),
+                          "account_id": account_id,
                           "skipped_accounts": [a.name for a in missing]})
     db.commit()
     return JSONResponse({"ok": True, "sweep": sweep.id, "queued": sent,

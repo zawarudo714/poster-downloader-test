@@ -1560,6 +1560,13 @@ delete it there by hand.
 - Earnings → MY SALES START ON: one date per account (Inner Eye Press 2026-12-08, Illusination 2026-09-01).
 - Listing Check: pick "Inner Eye Press" (or All accounts) next to CHECK; the result line starts with the account's name.
 
+## 131. APPROVE PAGE: F FLIPS COLOURS, MIDDLE-CLICK ZOOMS — v323
+
+- Open a review batch. Press **F**: every poster on the page changes to its other colour at once, with no loading, and the captions say "Black" / "White". Press F again: back.
+- Press **9** (keep page) and look at the next page: it opens in its normal colours and appears at once.
+- **Middle-click** a poster: it opens large. The wheel zooms at the mouse; hold the left button and drag to move. **F** flips the colour and keeps the zoom. **Esc**, the middle button or a click beside the poster closes it.
+- If the screen reloads, or a press of 9 while the box is open keeps the page behind it, that is a fault.
+
 ## NOT ON THIS LIST, ON PURPOSE
 
 **Re-importing the catalogue.** No longer needed at all — corrected

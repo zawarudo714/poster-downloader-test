@@ -42,6 +42,9 @@ script = "\n".join([
     keys,
     "const log = [];",
     "const stage = { hidden: false }; let zoomOpen = false; let eyedropFor = null;",
+    # The travel reviewer: the quote posters' grid keys (quotesKey) are not
+    # this test's; tools/test_quote_flip_zoom.js covers them.
+    "const quotesMode = false;",
     "const reviewKeys = { rerun: '7', photoshop: '8', keep: '9', step2: '3' };",
     "const sigKeys = { left: ',', right: '.' }; let step2On = true;",
     "const move = (d) => log.push('move ' + d);",

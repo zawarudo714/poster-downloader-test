@@ -23,6 +23,15 @@
   .quote-card.is-keep { border-color: #3a9a5a; }
   .quote-card.is-rerender { border-color: #e9c33d; }
   .quote-card.is-drop { border-color: #d64545; opacity: .6; }
+  [data-action="quotes-flip"].is-on { background: var(--accent, #7c6cf0); color: #fff; }
+  /* The zoom box: the poster as tall as the window allows. Sized by height
+     with no object-fit, so the picture IS its box and image_zoom.js's
+     arithmetic (done on the box) lands on the picture. */
+  .quote-zoom-card { position: relative; display: flex; flex-direction: column;
+                     align-items: center; gap: 6px; }
+  .quote-zoom-card img { height: 88vh; width: auto; max-width: 94vw; display: block;
+                         border-radius: 4px; background: #000; }
+  .quote-zoom-caption { font-size: 12px; color: #ddd; }
   .quotes-runner { margin-top: 8px; }
   .quotes-runner-error { white-space: pre-wrap; max-height: 160px; overflow: auto; font-size: 12px; }
 </style>
@@ -166,6 +175,8 @@
           <button type="button" class="btn btn-ghost btn-tiny" data-action="quotes-prev-page">&larr;&nbsp;PAGE</button>
           <span class="mono" data-quotes-page></span>
           <button type="button" class="btn btn-ghost btn-tiny" data-action="quotes-next-page">PAGE&nbsp;&rarr;</button>
+          <button type="button" class="btn btn-ghost btn-tiny" data-action="quotes-flip"
+                  title="Show the other colour of every {{ noun }} on this page, in place. Press again to go back. Marks are not changed.">FLIP&nbsp;COLOURS&nbsp;<span class="mono">F</span></button>
           <button type="button" class="btn btn-accent btn-tiny" data-action="quotes-keep-page"
                   title="Every quote on this page with no mark is kept (both colours), then the next page opens.">KEEP&nbsp;THIS&nbsp;PAGE&nbsp;<span class="mono" data-key-label="keep">9</span></button>
         </div>
@@ -176,9 +187,23 @@
           <span class="mono">U</span> click mode DROP ·
           click a {{ noun }} to mark it, click again to unmark ·
           <span class="mono">C</span> unmark this page ·
-          <span class="mono">&larr; &rarr;</span> pages.
+          <span class="mono">&larr; &rarr;</span> pages ·
+          <span class="mono">F</span> flip colours ·
+          middle-click a {{ noun }} to see it large (wheel zooms, drag moves, Esc closes).
           A mark covers both colours of the quote. A quote re-rendered three times without being kept parks itself.
         </p>
+        {# THE ZOOM BOX (owner, 2026-12-08): middle-click a poster and it
+           opens large; the wheel zooms and a drag moves it through the
+           shared zoom (image_zoom.js). The PREVIEW only, never the print
+           file (owner: "the preview one is enough"). Looks like the
+           lightbox on Worker Images, but carries no worker controls. #}
+        <div class="lightbox quote-zoom" data-quote-zoom hidden>
+          <div class="lightbox-bg" data-quote-zoom-close></div>
+          <div class="quote-zoom-card" data-zoom-area>
+            <img alt="" data-zoomable data-zoom-key="quote-zoom" data-quote-zoom-img>
+            <div class="quote-zoom-caption mono" data-quote-zoom-caption></div>
+          </div>
+        </div>
       </div>
       {% endif %}
 

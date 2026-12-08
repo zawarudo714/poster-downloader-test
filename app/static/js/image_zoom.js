@@ -18,7 +18,12 @@
 
    One picture is zoomed at a time. A page that redraws its pictures calls
    PDZoom.restore() after the redraw: the zoom follows `data-zoom-key`, so a
-   mark or colour change on Approve Artwork does not throw it away. */
+   mark or colour change on Approve Artwork does not throw it away.
+
+   A page can also switch the zoom on itself: PDZoom.start(img, { onEnd })
+   (the quote posters' zoom box, 2026-12-08). `onEnd` runs when HE ends the
+   zoom (Esc or the middle button), so the page can close its box in the
+   same press; a reset the page asks for itself never calls it. */
 (function () {
   'use strict';
 
@@ -28,6 +33,7 @@
   let key = null;             // its data-zoom-key, to find it after a redraw
   let z = null;               // { s, tx, ty } in the picture's own pixels
   let drag = null;            // { x, y, tx, ty, moved }
+  let onEnd = null;           // the page's "he ended it" callback, if any
 
   const zoomable = (el) => (el && el.closest) ? el.closest('img[data-zoomable]') : null;
 
@@ -64,7 +70,14 @@
 
   function reset() {
     clear(active);
-    active = null; key = null; z = null; drag = null;
+    active = null; key = null; z = null; drag = null; onEnd = null;
+  }
+
+  // He ended the zoom (Esc, middle button): tell the page that started it.
+  function end() {
+    const cb = onEnd;
+    reset();
+    if (cb) cb();
   }
 
   // The mouse in the picture's own box, whatever the zoom.
@@ -83,9 +96,10 @@
     paint();
   }
 
-  function start(img, e) {
+  function start(img, e, opts) {
     reset();
     active = img; key = img.dataset.zoomKey || null;
+    onEnd = (opts && opts.onEnd) || null;
     // The middle button only switches zoom ON; the picture stays at 1x
     // until the wheel zooms it (owner, 2026-12-05: "it should not zoom in.
     // It should only work as a toggle then i scroll to zoom in myself").
@@ -100,7 +114,7 @@
     if (!img && !(e.target.closest && e.target.closest('[data-zoom-area]'))) return;
     e.preventDefault();                       // no autoscroll
     if (!img) return;
-    if (img === active) reset(); else start(img, e);
+    if (img === active) end(); else start(img, e);
   }, true);
   // A middle click on a picture inside a link must not open a new tab.
   window.addEventListener('auxclick', (e) => {
@@ -148,7 +162,7 @@
     if (e.key !== 'Escape' || !active) return;
     const ae = document.activeElement;
     if (ae && ['INPUT', 'SELECT', 'TEXTAREA'].includes(ae.tagName)) return;
-    reset();
+    end();
     e.preventDefault();
     e.stopImmediatePropagation();
   }, true);
@@ -174,5 +188,6 @@
     paint();
   }
 
-  window.PDZoom = { reset, restore, isZoomed: () => !!active };
+  window.PDZoom = { reset, restore, isZoomed: () => !!active,
+                    start: (img, opts) => start(img, null, opts) };
 })();

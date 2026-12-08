@@ -87,6 +87,10 @@
   const quotesWrap = $('[data-quotes-grid-wrap]');
   const quotesMode = !!quotesWrap;
   let tickMode = 'rerun';
+  // F: this page shows the OTHER colour of every quote (owner, 2026-12-08).
+  // A look only: marks and what SAVE sends never read it (see commit).
+  // Back to normal on every page change and every new batch.
+  let flipped = false;
   const PER_PAGE_KEY = 'pd_review_quotes_per_page_v1';
   function readPerPage() {
     try {
@@ -187,6 +191,7 @@
     const r = await fetch(`${API}/review/queue?${qs}`);
     const d = await r.json();
     titles = d.titles || [];
+    flipped = false;
     if (batchDoor) writeBatch(d.batch_title_ids || []);
     // The dashboard's colour, so RESET goes back to what the
     // project is set to rather than to a number hardcoded here.
@@ -1971,11 +1976,16 @@
         ? `<pre class="quotes-runner-error">${esc(r.last_error)}</pre>` : '');
   }
 
-  // White on the even places of the batch, Black on the odd ones.
-  function quoteShown(i) {
+  // White on the even places of the batch, Black on the odd ones; the other
+  // way round while F has flipped the page. `flip` false = the normal
+  // choice, whatever is on screen (SAVE, the warm-up of the next page).
+  function quoteShown(i, flip = flipped) {
     const t = titles[i];
-    const want = i % 2 === 0 ? 'W' : 'B';
+    const want = (i % 2 === 0) !== flip ? 'W' : 'B';
     return t.images.find((img) => img.variant === want) || t.images[0];
+  }
+  function colourLabel(img, v) {
+    return `· ${img.variant === 'B' ? 'Black' : 'White'} · v${Number(v.attempt) || 1}`;
   }
   function quoteMark(t) {
     const d = t.images.map((img) => decisions.get(img.poster_id)).find(Boolean);
@@ -2002,6 +2012,7 @@
     return out;
   }
   function goPage(p) {
+    flipped = false;
     const last = pageCount() - 1;
     index = Math.min(Math.max(0, p), last) * perPage;
     renderQuotes();
@@ -2028,10 +2039,10 @@
         : m === 'unusable' ? 'DROP' : 'not marked';
       return `
         <figure class="quote-card ${cls}" data-quote-card="${i}">
-          <img src="${esc(v.preview_url)}" alt="" loading="eager">
+          <img src="${esc(v.preview_url)}" alt="" loading="eager" data-quote-img>
           <figcaption>
             <span class="mono">${esc(t.external_id)}.</span> ${esc(t.title)}
-            <span class="muted mono">· ${img.variant === 'B' ? 'Black' : 'White'} · v${Number(v.attempt) || 1}</span>
+            <span class="muted mono" data-quote-colour>${colourLabel(img, v)}</span>
             <span class="quote-mark mono">${word}</span>
           </figcaption>
         </figure>`;
@@ -2041,7 +2052,107 @@
       b.setAttribute('aria-pressed', String(b.dataset.mode === tickMode));
       b.classList.toggle('is-on', b.dataset.mode === tickMode);
     });
+    const flipBtn = $('[data-action="quotes-flip"]');
+    if (flipBtn) {
+      flipBtn.setAttribute('aria-pressed', String(flipped));
+      flipBtn.classList.toggle('is-on', flipped);
+    }
     updateQuotesTally();
+    warmPage(page);
+  }
+
+  // ── FLIP AND WARM-UP (owner, 2026-12-08) ─────────────────────────────
+  // F swaps each card's picture IN PLACE: no redraw, no reload. It is
+  // instant because warmPage() has already fetched the other colours of
+  // this page, and the next page's pictures so a page turn is instant too.
+  // Previews only (1200px); the browser keeps them (Cache-Control).
+  const warmed = new Set();
+  const warmHeld = [];               // keeps each request alive until done
+  function warm(url) {
+    if (!url || warmed.has(url)) return;
+    warmed.add(url);
+    const im = new Image();
+    im.decoding = 'async';
+    im.src = url;
+    warmHeld.push(im);
+    if (warmHeld.length > 60) warmHeld.shift();
+  }
+  function otherColour(i, flip) {
+    const shown = quoteShown(i, flip);
+    return titles[i].images.find((img) => img !== shown && img.variant !== shown.variant);
+  }
+  function warmUrls(page) {
+    const urls = [];
+    const from = page * perPage;
+    for (let i = from; i < Math.min(from + perPage, titles.length); i += 1) {
+      const other = otherColour(i, flipped);
+      if (other) urls.push(shownVersion(other).preview_url);
+    }
+    // The next page opens unflipped (goPage), so its normal colours.
+    const next = from + perPage;
+    for (let i = next; i < Math.min(next + perPage, titles.length); i += 1) {
+      urls.push(shownVersion(quoteShown(i, false)).preview_url);
+    }
+    return urls;
+  }
+  function warmPage(page) { warmUrls(page).forEach(warm); }
+
+  function flipColours() {
+    flipped = !flipped;
+    document.querySelectorAll('[data-quote-card]').forEach((card) => {
+      const i = Number(card.dataset.quoteCard);
+      if (!titles[i]) return;
+      const img = quoteShown(i);
+      const v = shownVersion(img);
+      const pic = card.querySelector('[data-quote-img]');
+      if (pic && pic.getAttribute('src') !== v.preview_url) pic.src = v.preview_url;
+      const label = card.querySelector('[data-quote-colour]');
+      if (label) label.textContent = colourLabel(img, v);
+    });
+    const flipBtn = $('[data-action="quotes-flip"]');
+    if (flipBtn) {
+      flipBtn.setAttribute('aria-pressed', String(flipped));
+      flipBtn.classList.toggle('is-on', flipped);
+    }
+    if (zoomAt !== null) showInZoom(zoomAt);
+    warmPage(pageOf(index));
+  }
+
+  // ── THE ZOOM BOX (owner, 2026-12-08) ─────────────────────────────────
+  // Middle-click a poster: it opens large, and the shared zoom
+  // (image_zoom.js) is switched on at once, so the wheel zooms at the mouse
+  // and a drag moves it. Esc, the middle button or a click beside it
+  // closes the box. F flips the colour inside it and keeps the zoom.
+  let zoomAt = null;                  // the quote's place in the batch
+  const zoomBox = () => $('[data-quote-zoom]');
+  const zoomImg = () => $('[data-quote-zoom-img]');
+  function showInZoom(i) {
+    const t = titles[i];
+    const img = quoteShown(i);
+    const v = shownVersion(img);
+    const pic = zoomImg();
+    if (pic.getAttribute('src') !== v.preview_url) pic.src = v.preview_url;
+    $('[data-quote-zoom-caption]').textContent =
+      `${t.external_id}. ${t.title} ${colourLabel(img, v)}`
+      + '  ·  wheel zooms · drag moves · F flips · Esc closes';
+  }
+  function zoomOn() {
+    if (zoomAt !== null && window.PDZoom && window.PDZoom.start) {
+      window.PDZoom.start(zoomImg(), { onEnd: closeQuoteZoom });
+    }
+  }
+  function openQuoteZoom(i) {
+    if (!titles[i] || !zoomBox()) return;
+    zoomAt = i;
+    showInZoom(i);
+    zoomBox().hidden = false;
+    zoomOn();
+  }
+  function closeQuoteZoom() {
+    if (zoomAt === null) return;
+    zoomAt = null;
+    zoomBox().hidden = true;
+    if (window.PDZoom && window.PDZoom.isZoomed()) window.PDZoom.reset();
   }
 
   function updateQuotesTally() {
@@ -2085,11 +2196,21 @@
 
   function quotesKey(e) {
     const K = window.PDKeys.matches;
+    // The zoom box has the keyboard: only F and Esc, so a 9 pressed while
+    // looking closely cannot keep a page behind it.
+    if (zoomAt !== null) {
+      if (e.key === 'Escape') closeQuoteZoom();
+      else if (e.key.toLowerCase() === 'f') flipColours();
+      e.preventDefault();
+      return;
+    }
     if (e.key === 'ArrowRight' || e.code === 'Numpad6') { goPage(pageOf(index) + 1); e.preventDefault(); return; }
     if (e.key === 'ArrowLeft' || e.code === 'Numpad4') { goPage(pageOf(index) - 1); e.preventDefault(); return; }
     if (K(e, reviewKeys.keep)) { keepPage(); e.preventDefault(); return; }
     if (K(e, reviewKeys.rerun)) { tickMode = 'rerun'; renderQuotes(); e.preventDefault(); return; }
     if (e.key.toLowerCase() === 'u') { tickMode = 'unusable'; renderQuotes(); e.preventDefault(); return; }
+    // After the dashboard's keys: a decision key he sets to F wins.
+    if (e.key.toLowerCase() === 'f') { flipColours(); e.preventDefault(); return; }
     if (e.key.toLowerCase() === 'c') {
       const from = pageOf(index) * perPage;
       titles.slice(from, from + perPage).forEach((t) => setQuoteMark(t, ''));
@@ -2108,15 +2229,31 @@
       pp.addEventListener('change', () => {
         const first = pageOf(index) * perPage;
         perPage = Number(pp.value) || 6;
+        flipped = false;
         try { localStorage.setItem(PER_PAGE_KEY, String(perPage)); } catch (e) { /* convenience only */ }
         index = first;
         renderQuotes();
       });
     }
     document.addEventListener('click', (e) => {
+      if (e.target.closest('[data-quote-zoom-close]')) { closeQuoteZoom(); return; }
       const card = e.target.closest('[data-quote-card]');
       if (card) clickQuote(Number(card.dataset.quoteCard));
     });
+    // The middle button: on a poster it opens the zoom box (and never the
+    // browser's autoscroll); while the box is open it closes it. In the
+    // box, image_zoom.js sees the press first and ends its zoom.
+    document.addEventListener('mousedown', (e) => {
+      if (e.button !== 1) return;
+      if (zoomAt !== null) { e.preventDefault(); closeQuoteZoom(); return; }
+      const card = e.target.closest('[data-quote-card]');
+      if (!card) return;
+      e.preventDefault();
+      openQuoteZoom(Number(card.dataset.quoteCard));
+    });
+    // image_zoom.js ends its zoom on a resize; the box stays, so start it
+    // again (that listener runs first: image_zoom.js loads first).
+    window.addEventListener('resize', () => { if (zoomAt !== null) zoomOn(); });
   }
 
   // ── Events ───────────────────────────────────────────────────────────────
@@ -2186,6 +2323,7 @@
       case 'quotes-prev-page': goPage(pageOf(index) - 1); break;
       case 'quotes-next-page': goPage(pageOf(index) + 1); break;
       case 'quotes-keep-page': keepPage(); break;
+      case 'quotes-flip': flipColours(); break;
       case 'review-day':
         await openRange(el.dataset.date, el.dataset.date, 'pending');
         break;
@@ -2458,7 +2596,9 @@
     titles.forEach((t, ti) => t.images.forEach((img) => {
       // QUOTE POSTERS: the colour on screen carries the mark; the server
       // gives the other colour the same decision (app/quotes.py).
-      if (quotesMode && img !== quoteShown(ti)) return;
+      // Always the NORMAL colour (false), never what F shows: a flip is a
+      // look and must not change what is sent.
+      if (quotesMode && img !== quoteShown(ti, false)) return;
       // 'unmarked' is not sent and stays waiting. 'left' (marked
       // LEAVE FOR PHOTOSHOP) IS sent from the normal doors, as a 'hold'
       // decision: the server moves it into its own queue, so it stops

@@ -48,7 +48,12 @@
     html += '<div><h4>THE RENDERER</h4><table class="data-table"><tbody>'
       + row('State', esc(state) + (r.reason ? ' — ' + esc(r.reason) : ''))
       + row('Progress', esc(progress))
-      + (r.current ? row('Working on', esc(r.current)) : '')
+      // Never the raw engine ids (owner, 2026-12-08): a count, and the
+      // titles the site already knows, one per line (quotes_view.working_on).
+      + (d.working_on && d.working_on.count
+          ? row('Working on', n(d.working_on.count) + (d.working_on.count === 1 ? ' quote' : ' quotes')
+              + (d.working_on.titles || []).map(function (t) { return '<br>' + esc(t); }).join(''))
+          : '')
       + row('Finished, waiting to be imported', n(r.ready))
       + row('Needs a look (engine says)', n(r.needs_look))
       + row('Failed to render', n(r.failed))

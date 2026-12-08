@@ -1032,7 +1032,11 @@
       </div>
       <div class="pipe-modal-body">
         <label>NAME <input type="text" data-node-name placeholder="e.g. win-vps-1"></label>
-        <label class="inline-check"><input type="checkbox" data-node-cap-process checked> CAN RUN PHOTOSHOP</label>
+        {# The machine is shared; from a quote-posters tab the Photoshop box
+           is not offered, but stays ticked so a node registered here is the
+           same as one registered from travel (2026-12-08). #}
+        {% if quotes_mode %}<input type="checkbox" data-node-cap-process checked hidden>{% else %}
+        <label class="inline-check"><input type="checkbox" data-node-cap-process checked> CAN RUN PHOTOSHOP</label>{% endif %}
         <label class="inline-check"><input type="checkbox" data-node-cap-upload checked> CAN RUN UPLOADS</label>
         <div class="pipe-token-box" data-node-token-box hidden>
           <p><strong>Copy this token now.</strong> Only its hash is stored — it cannot be shown again.</p>

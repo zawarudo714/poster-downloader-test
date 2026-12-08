@@ -92,11 +92,19 @@
             <span class="project-card-site mono">{{ p.site }}</span>
           </div>
           <div class="project-card-stats">
+            {# A project with no workers (quote posters) shows its own stages
+               (admin._quote_card_stages), never travel's worker ones. #}
+            {% if p.stages %}
+            {% for n, lbl, tone in p.stages %}
+            <div><span class="pc-num mono {{ tone }}">{{ n }}</span><span class="pc-lbl">{{ lbl }}</span></div>
+            {% endfor %}
+            {% else %}
             <div><span class="pc-num mono">{{ p.pending }}</span><span class="pc-lbl">PENDING</span></div>
             <div><span class="pc-num mono">{{ p.active }}</span><span class="pc-lbl">IN PROGRESS</span></div>
             <div><span class="pc-num mono {% if p.awaiting %}error{% endif %}">{{ p.awaiting }}</span><span class="pc-lbl">AWAITING YOU</span></div>
             <div><span class="pc-num mono success">{{ p.complete }}</span><span class="pc-lbl">DONE</span></div>
             <div><span class="pc-num mono">{{ p.skipped }}</span><span class="pc-lbl">SKIPPED</span></div>
+            {% endif %}
           </div>
           <div class="project-card-go">OPEN&nbsp;&rarr;</div>
         </a>

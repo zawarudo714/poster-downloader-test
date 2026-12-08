@@ -1542,6 +1542,18 @@ delete it there by hand.
 - Settings (Quote Posters): "Quotes: start uploading at" (default 5; 1 = off).
 - After the node copy and the quote account: the first real upload puts the text picture on every product.
 
+## 129. TWO PROJECTS KEPT APART, SIDEBAR STATUS — v315
+
+- Open Travel Locations in one Chrome tab and Quote Posters in another. Click Approve Artwork and Pipeline in
+  each tab: each tab stays in its own project. The tab's title ends with the project's name.
+- Quote Posters: no Stats, Usage or Peek in the menu; Pipeline shows the renderer, review, upload and accounts.
+- Bottom of the sidebar, LIVE STATUS: the Windows machine and what it does per project (TR / QU tags), the
+  renderer "N of 9,752", one card per project. Red alarms show first.
+- Pipeline: the "Uploads — last 30 days" bars no longer grow from zero every few seconds.
+- Settings (Quote Posters): storage says it uses Travel Locations's Storage Box; "Quotes: brand name";
+  "Quotes per review batch" (also on Approve Artwork's start screen).
+- Title List (Quote Posters): "200 of 9,752 rendered", no day count.
+
 ## NOT ON THIS LIST, ON PURPOSE
 
 **Re-importing the catalogue.** No longer needed at all — corrected

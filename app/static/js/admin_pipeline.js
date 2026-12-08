@@ -2245,6 +2245,8 @@
     short_titles:  [],
     generation_stopped: [],
     node_offline:       [],
+    // Quote posters (2026-12-08): an FYI list with no action at all.
+    quotes_taken_out:   [],
   };
 
   const ACTION_LABEL = {
@@ -2395,6 +2397,20 @@
             <td class="mono">${esc(i.at || '')} ${esc(i.by || '')}</td>
             <td>${pickButton(i)}</td>
           </tr>`).join('')}
+        </tbody></table>`;
+    }
+
+    // Quote posters: one row per quote, nothing to tick, no buttons — the
+    // engine decides a quote's pictures (quotes_view.attention_for_quotes).
+    if (f.key === 'quotes_taken_out') {
+      return `<table class="data-table">
+        <thead><tr><th>#</th><th>QUOTE</th><th>REASON</th><th>BY</th><th>WHEN</th></tr></thead>
+        <tbody>${f.items.map((i) => `
+          <tr><td class="mono">${esc(i.number == null ? '' : i.number)}</td>
+              <td>${esc(i.title)}</td>
+              <td>${esc(i.reason)}</td>
+              <td class="mono">${esc(i.by)}</td>
+              <td class="mono">${esc(i.at)}</td></tr>`).join('')}
         </tbody></table>`;
     }
 

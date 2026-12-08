@@ -188,6 +188,28 @@ USE MY OWN PICTURE replaces it on every screen (row above).
 **But checking it turned up something the 17 August pass did not** — see
 the image-download section below.
 
+## Admin · Quote Posters project (no workers, no painting)
+
+`DECIDED 2026-12-08` — the owner: travel mechanisms such as USE MY OWN
+PICTURE must not exist in the quotes project. The mode switch is
+`quotes_view.is_quotes(project)`. Watched by `tools/test_quotes_screens.py`
+(it scans every quotes page and API for travel words, pins the guarded
+routes, and has positive controls on travel). Sabotage-tested 2026-12-08.
+
+| Screen · control | Status |
+|---|---|
+| Needs Attention · retired-artwork, retired-title, painting, step 2, changes-requested and worker cards | **REMOVED for quotes** — `attention_for_quotes()` keeps only node offline, title held, upload failed, stalled and slow pages |
+| Needs Attention · QUOTES TAKEN OUT — NEVER UPLOADED (#, quote, reason, by, when) | OK — read only, for your information. A quote taken down by the engine package shows here instead of travel's "Artwork retired by you — reversible" |
+| Every travel-only POST (39 routes: USE MY OWN PICTURE, return to pipeline, mark unusable, greenlight, re-edit, GPT prompt and style, recall, worker statuses, flags, revisions, skips) | **REFUSED for quotes** with 409 by `quotes_view.travel_only`. It checks the tab's project AND the target title or poster, so a travel tab cannot act on a quote either |
+| Run process, test process, retry processing | **REFUSED for quotes**. RUN UPLOAD NOW and TEST UPLOAD stay: uploads apply |
+| Worker Images, Changes Requested, Skipped, Stats, Usage, Peek, Greenlight pages | **REDIRECT** to the quotes Home or Pipeline from a quotes tab. Travel keeps them |
+| Approve Artwork · travel's one-title reviewer, Photopea editor | **REMOVED for quotes** (template `{% if not quotes %}`) |
+| Title List · worker status filter and bulk status | **REMOVED for quotes**; empty hidden hooks keep `admin_master.js` working |
+| Pipeline · register node · CAN RUN PHOTOSHOP | **HIDDEN for quotes**; the box stays ticked, so a node registered here equals one from travel |
+| All Projects · Quote Posters card | OK — shows RENDERED (n / total), AWAITING YOU (equals the Approve Artwork badge), TO UPLOAD, LIVE. Travel's card unchanged |
+| Pipeline · Working on | OK — "N quotes" plus each known title on its own line; never raw ids |
+| Kept for quotes | PAUSE NEW WORK, RUN UPLOAD NOW, node status, Nodes, marketplace accounts, upload settings, page selectors, timings |
+
 ## Image downloading — what happens AFTER you press the button
 
 `MEASURED 2026-08-27`. Four controls end in the server fetching a URL a

@@ -79,6 +79,10 @@ from ..utils import (
 
 
 router = APIRouter(prefix="/admin")
+# Actions that exist only for projects with workers and painting refuse in
+# a quote-posters tab (quotes_view.travel_only, 2026-12-08).
+from ..quotes_view import travel_only as _travel_only
+TRAVEL_ONLY = Depends(_travel_only)
 
 
 # ── Project switching ────────────────────────────────────────────────────────
@@ -937,6 +941,11 @@ def admin_dashboard(request: Request, admin: User = Depends(require_admin), db: 
             "awaiting": _count(p.id, "complete_pending"),
             "complete": _count(p.id, "complete"),
             "skipped":  _count(p.id, "skipped"),
+            # QUOTE POSTERS (2026-12-08): travel's worker stages read
+            # "0 pending · 205 done" while 204 quotes waited for review. A
+            # project with no workers shows its own stages instead, counted
+            # by the same module as its Home and its Approve Artwork badge.
+            "stages": _quote_card_stages(db, p),
         }
         for p in projects
     ]
@@ -1337,6 +1346,19 @@ def master_page(
     )
 
 
+def _quote_card_stages(db: Session, proj) -> list:
+    """[(number, label, tone)] for a quotes project's dashboard card, else []."""
+    from .. import quotes_view as QV
+    if not QV.is_quotes(proj):
+        return []
+    c = QV.stage_counts(db, proj)
+    rendered = (f"{c['rendered']:,} / {c['total']:,}" if c["total"] else f"{c['rendered']:,}")
+    return [(rendered, "RENDERED", ""),
+            (f"{c['waiting_review']:,}", "AWAITING YOU", "error" if c["waiting_review"] else ""),
+            (f"{c['to_upload']:,}", "TO UPLOAD", ""),
+            (f"{c['live']:,}", "LIVE", "success")]
+
+
 def _quotes_list_context(proj) -> dict:
     from .. import quotes_view as QV
     if not QV.is_quotes(proj):
@@ -1430,7 +1452,7 @@ def t_started_str(r: MasterTitle) -> str:
     return r.original_save_date.isoformat() if r.original_save_date else ""
 
 
-@router.post("/master/{title_id}/status")
+@router.post("/master/{title_id}/status", dependencies=[TRAVEL_ONLY])
 def master_set_status(
     title_id: int,
     status: str = Form(...),
@@ -1504,7 +1526,7 @@ def master_set_status(
     return JSONResponse({"ok": True, "resolved_revs": resolved_revs})
 
 
-@router.post("/master/bulk_status")
+@router.post("/master/bulk_status", dependencies=[TRAVEL_ONLY])
 def master_bulk_status(
     request: Request,
     ids: str = Form(...),
@@ -1574,7 +1596,7 @@ def master_bulk_status(
                          "resolved_revs": total_resolved_revs})
 
 
-@router.post("/master/clear")
+@router.post("/master/clear", dependencies=[TRAVEL_ONLY])
 def master_clear(request: Request, admin: User = Depends(require_admin),
                  db: Session = Depends(get_db)):
     """
@@ -1829,7 +1851,7 @@ def _import_worker(job_id: int, raw_bytes: bytes, file_ext: str, replace: bool,
         db.close()
 
 
-@router.post("/master/upload")
+@router.post("/master/upload", dependencies=[TRAVEL_ONLY])
 async def master_upload(
     request: Request,
     file: UploadFile = File(...),
@@ -1890,6 +1912,9 @@ def browse_page(
 ):
     # Resolved once and reused: the folder segment narrows the filesystem
     # scan to this project's tree, and the slug scopes the sticky default.
+    away = workers_page_elsewhere(request, admin, db)   # quotes: no workers
+    if away is not None:
+        return away
     proj = current_project(request, admin, db)
     from ..workspace_migration import project_folder_for
     proj_folder = project_folder_for(proj)
@@ -2424,7 +2449,7 @@ def serve_poster_file(
 
 # ── Admin poster management (browse page delete/upload) ──────────────────────
 
-@router.post("/poster/{poster_id}/delete")
+@router.post("/poster/{poster_id}/delete", dependencies=[TRAVEL_ONLY])
 def admin_delete_poster(
     poster_id: int,
     note: str = Form(""),
@@ -2488,7 +2513,7 @@ def admin_delete_poster(
     return JSONResponse({"ok": True})
 
 
-@router.post("/poster/{poster_id}/reviewed")
+@router.post("/poster/{poster_id}/reviewed", dependencies=[TRAVEL_ONLY])
 def admin_toggle_reviewed(
     poster_id: int,
     admin: User = Depends(require_admin),
@@ -2553,7 +2578,7 @@ def admin_rename_title(
                          "master": _zoom_master_payload(db, mt, project_for_title(db, mt))})
 
 
-@router.post("/title/{master_id}/retire")
+@router.post("/title/{master_id}/retire", dependencies=[TRAVEL_ONLY])
 def admin_retire_title(
     master_id: int,
     reason: str = Form(""),
@@ -2753,7 +2778,7 @@ def _withdraw_pictures(db: Session, posters: list, *, note: str,
 
 # ── USE MY OWN PICTURE ───────────────────────────────────────────────────────
 
-@router.post("/title/{master_id}/admin_pick")
+@router.post("/title/{master_id}/admin_pick", dependencies=[TRAVEL_ONLY])
 def admin_pick_title(
     master_id: int,
     request: Request,
@@ -3103,7 +3128,7 @@ def admin_pick_title(
 
 # ── Revisions ────────────────────────────────────────────────────────────────
 
-@router.post("/poster/{poster_id}/flag")
+@router.post("/poster/{poster_id}/flag", dependencies=[TRAVEL_ONLY])
 def flag_poster(
     poster_id: int,
     comment: str = Form(""),
@@ -3160,7 +3185,7 @@ def flag_poster(
     return JSONResponse({"ok": True, "id": rev.id, "updated": False})
 
 
-@router.post("/poster/{poster_id}/unflag")
+@router.post("/poster/{poster_id}/unflag", dependencies=[TRAVEL_ONLY])
 def unflag_poster(
     poster_id: int,
     admin: User = Depends(require_admin),
@@ -3247,7 +3272,7 @@ def unflag_poster(
 
 # ── Mark posters as too similar (special revision type) ─────────────────────
 
-@router.post("/posters/mark_similar")
+@router.post("/posters/mark_similar", dependencies=[TRAVEL_ONLY])
 def mark_similar(
     poster_ids: str = Form(...),       # comma-separated list
     comment: str = Form(""),
@@ -3321,7 +3346,7 @@ def mark_similar(
 
 # ── Approval / rejection of awaiting_approval revisions ─────────────────────
 
-@router.post("/revisions/{revision_id}/approve")
+@router.post("/revisions/{revision_id}/approve", dependencies=[TRAVEL_ONLY])
 def approve_revision(
     revision_id: int,
     verdict: str = Form(""),
@@ -3363,7 +3388,7 @@ def approve_revision(
     return JSONResponse({"ok": True})
 
 
-@router.post("/revisions/{revision_id}/reject")
+@router.post("/revisions/{revision_id}/reject", dependencies=[TRAVEL_ONLY])
 def reject_revision(
     revision_id: int,
     verdict: str = Form(""),
@@ -3394,7 +3419,7 @@ def reject_revision(
 
 # ── Approval / rejection of complete_pending titles ────────────────────────
 
-@router.post("/title/{master_id}/approve_complete")
+@router.post("/title/{master_id}/approve_complete", dependencies=[TRAVEL_ONLY])
 def approve_complete(
     master_id: int,
     verdict: str = Form(""),
@@ -3485,7 +3510,7 @@ def approve_complete(
     return JSONResponse({"ok": True, "resolved": len(resolved_ids)})
 
 
-@router.post("/title/{master_id}/reject_complete")
+@router.post("/title/{master_id}/reject_complete", dependencies=[TRAVEL_ONLY])
 def reject_complete(
     master_id: int,
     verdict: str = Form(""),
@@ -3560,7 +3585,7 @@ def reject_complete(
 
 # ── Skip-revise: admin sends a skipped title back to the worker with a note ──
 
-@router.post("/title/{master_id}/skip_revise")
+@router.post("/title/{master_id}/skip_revise", dependencies=[TRAVEL_ONLY])
 def skip_revise(
     master_id: int,
     note: str = Form(...),
@@ -3682,6 +3707,9 @@ def revisions_page(
 
       5. RESOLVED — history.
     """
+    away = workers_page_elsewhere(request, admin, db)   # quotes: no workers
+    if away is not None:
+        return away
     # Every section on this page is scoped to the project the admin is inside.
     # Revisions hang off posters, and posters hang off titles, so the join to
     # MasterTitle is what carries the project — which is why each query below
@@ -3913,6 +3941,9 @@ def skipped_page(
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
+    away = workers_page_elsewhere(request, admin, db)   # quotes: no workers
+    if away is not None:
+        return away
     rows = (
         scope_titles(db.query(MasterTitle), current_project(request, admin, db))
           .filter(MasterTitle.status == "skipped")
@@ -3940,7 +3971,7 @@ def skipped_page(
     )
 
 
-@router.post("/skipped/{master_id}/ack")
+@router.post("/skipped/{master_id}/ack", dependencies=[TRAVEL_ONLY])
 def ack_skip(
     master_id: int,
     request: Request,
@@ -3972,7 +4003,7 @@ def ack_skip(
 
 # ── Deletion review (worker deleted a flagged poster) ───────────────────────
 
-@router.post("/deletions/{revision_id}/acknowledge")
+@router.post("/deletions/{revision_id}/acknowledge", dependencies=[TRAVEL_ONLY])
 def acknowledge_deletion(
     revision_id: int,
     admin: User = Depends(require_admin),
@@ -4005,7 +4036,7 @@ def acknowledge_deletion(
     return JSONResponse({"ok": True})
 
 
-@router.post("/deletions/{revision_id}/escalate")
+@router.post("/deletions/{revision_id}/escalate", dependencies=[TRAVEL_ONLY])
 def escalate_deletion(
     revision_id: int,
     note: str = Form(...),

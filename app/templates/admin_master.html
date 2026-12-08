@@ -47,7 +47,10 @@
 
       <div class="filter-row">
         <input type="search" id="ms-q" value="{{ q }}" placeholder="Search title…" class="filter-input">
-        <select id="ms-status" class="filter-input" {% if quotes_mode %}hidden{% endif %}>
+        {# Worker statuses mean nothing for a quote: an empty hidden box keeps
+           the hook admin_master.js reads (2026-12-08). #}
+        {% if quotes_mode %}<select id="ms-status" class="filter-input" hidden><option value=""></option></select>{% else %}
+        <select id="ms-status" class="filter-input">
           <option value="" {% if not status %}selected{% endif %}>All statuses</option>
           <option value="pending" {% if status=='pending' %}selected{% endif %}>Pending</option>
           <option value="in_progress" {% if status=='in_progress' %}selected{% endif %}>In progress</option>
@@ -60,7 +63,7 @@
              on the Worker Images zoom does properly — a bulk status flip
              would be a second path that skips both. #}
           <option value="unusable" {% if status=='unusable' %}selected{% endif %}>Unusable (retired)</option>
-        </select>
+        </select>{% endif %}
         {# A one-column artist sheet has no movie/tv split — the filter would
            match nothing. Declared by the project, not branched on its slug. #}
         <select id="ms-type" class="filter-input" {% if not has_content_type %}hidden{% endif %}>
@@ -77,7 +80,12 @@
         <button class="btn btn-error" id="ms-clear-all" title="Remove every title from the list" {% if quotes_mode %}hidden{% endif %}>CLEAR&nbsp;ALL</button>
       </div>
 
-      <div class="select-bar" {% if quotes_mode %}hidden{% endif %}>
+      {% if quotes_mode %}
+      {# No bulk worker statuses for quotes; the hooks stay, empty. #}
+      <div class="select-bar" hidden><span id="ms-selected">0</span><select id="ms-bulk-status"><option value=""></option></select>
+        <button id="ms-bulk-apply" disabled></button><button id="ms-clear"></button><span id="ms-msg"></span></div>
+      {% else %}
+      <div class="select-bar">
         <span class="select-count mono"><span id="ms-selected">0</span> selected</span>
         <select id="ms-bulk-status" class="filter-input">
           <option value="">Bulk status…</option>
@@ -89,6 +97,7 @@
         <button class="btn btn-ghost"  id="ms-clear">Clear selection</button>
         <span class="muted" id="ms-msg"></span>
       </div>
+      {% endif %}
 
       <div class="master-table-wrap">
         <table class="master-table{% if not has_year %} no-year{% endif %}{% if not has_content_type %} no-type{% endif %}" {% if quotes_mode %}data-quotes{% endif %}>

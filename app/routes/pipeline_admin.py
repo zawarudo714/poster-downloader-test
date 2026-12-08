@@ -58,6 +58,10 @@ from ..timeutil import fmt_local, local_today
 
 
 router = APIRouter(prefix="/admin/pipeline", tags=["pipeline-admin"])
+# Actions that exist only for projects with workers and painting refuse in
+# a quote-posters tab (quotes_view.travel_only, 2026-12-08).
+from ..quotes_view import travel_only as _travel_only
+TRAVEL_ONLY = Depends(_travel_only)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -463,6 +467,8 @@ def api_quotes(
         "ok": True,
         "project": {"slug": project.slug, "name": project.name},
         "runner": c.pop("runner"),
+        # Readable "working on": a count, and the titles the site knows.
+        "working_on": QV.working_on(db, Q.runner_status()),
         "stages": c,
         "release_min": minimum,
         "accounts": accounts,
@@ -563,7 +569,7 @@ def api_greenlight_queue(
     })
 
 
-@router.post("/api/greenlight")
+@router.post("/api/greenlight", dependencies=[TRAVEL_ONLY])
 def api_greenlight(
     request: Request,
     payload: dict = Body(...),
@@ -626,7 +632,7 @@ def api_greenlight(
     return JSONResponse({"ok": True, **result})
 
 
-@router.post("/api/ungreenlight")
+@router.post("/api/ungreenlight", dependencies=[TRAVEL_ONLY])
 def api_ungreenlight(
     payload: dict = Body(...),
     admin: User = Depends(require_admin),
@@ -835,7 +841,7 @@ def _reedit_poster(request: Request, admin: User, db: Session, poster_id) -> Sav
     return poster
 
 
-@router.post("/api/reedit/start")
+@router.post("/api/reedit/start", dependencies=[TRAVEL_ONLY])
 def api_reedit_start(request: Request, payload: dict = Body(...),
                      admin: User = Depends(require_admin),
                      db: Session = Depends(get_db)):
@@ -850,7 +856,7 @@ def api_reedit_start(request: Request, payload: dict = Body(...),
     return JSONResponse({"ok": True, "stage": RE.stage(db, poster)})
 
 
-@router.post("/api/reedit/cancel")
+@router.post("/api/reedit/cancel", dependencies=[TRAVEL_ONLY])
 def api_reedit_cancel(request: Request, payload: dict = Body(...),
                       admin: User = Depends(require_admin),
                       db: Session = Depends(get_db)):
@@ -898,7 +904,7 @@ def api_reedit_download(poster_id: int, request: Request,
                              f'attachment; filename="{safe}.{ext}"'})
 
 
-@router.post("/api/reedit/replaced")
+@router.post("/api/reedit/replaced", dependencies=[TRAVEL_ONLY])
 def api_reedit_replaced(request: Request, payload: dict = Body(...),
                         admin: User = Depends(require_admin),
                         db: Session = Depends(get_db)):
@@ -932,7 +938,7 @@ def api_reedit_replaced(request: Request, payload: dict = Body(...),
 #  SETTINGS  (processing + upload, incl. JSX and selectors)
 # ═══════════════════════════════════════════════════════════════════════════
 
-@router.post("/api/search_cache/clear")
+@router.post("/api/search_cache/clear", dependencies=[TRAVEL_ONLY])
 def api_clear_search_cache(
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
@@ -1945,6 +1951,8 @@ def api_retry_failures(
         poster_ids = payload.get("poster_ids") or []
         if not poster_ids:
             raise HTTPException(400, "poster_ids is required.")
+        from ..quotes_view import refuse_quote_posters
+        refuse_quote_posters(db, poster_ids)
         # Only a picture that is NOT being painted. Without this, a row
         # ticked on a page that was a few minutes old could take a picture
         # that is out at OpenAI (live or in a batch) and send it again —
@@ -2129,7 +2137,7 @@ def api_artifact(
 # /api/test/{kind}. FastAPI matches in declaration order, so the
 # wildcard would otherwise capture "gpt_process" as a kind and reject
 # it as invalid — a 400 that reads like the test is broken.
-@router.post("/api/test/gpt_process")
+@router.post("/api/test/gpt_process", dependencies=[TRAVEL_ONLY])
 def api_test_gpt_process(
     request: Request,
     payload: dict = Body(default={}),
@@ -2295,6 +2303,9 @@ def api_test(
 
     job_kind = f"test_{kind}"
     project = _project(request, admin, db, payload.get("project_id"))
+    if kind != "upload":
+        from ..quotes_view import refuse_if_quotes
+        refuse_if_quotes(project, f"{kind} stage to test")
 
     if kind == "download":
         if not payload.get("master_id"):
@@ -2441,6 +2452,9 @@ def api_trigger_run(
     if kind not in ("process", "upload"):
         raise HTTPException(400, "kind must be process or upload.")
     project = _project(request, admin, db, payload.get("project_id"))
+    if kind == "process":
+        from ..quotes_view import refuse_if_quotes
+        refuse_if_quotes(project, "processing stage")
     job = P.create_job(db, kind=kind, payload=payload,
                        project_id=project.id, requested_by=admin.username)
     P.append_job_log(db, job, f"Manual {kind} run requested by {admin.username}")
@@ -2697,7 +2711,7 @@ def api_ai_state(
     })
 
 
-@router.post("/api/ai/catchup")
+@router.post("/api/ai/catchup", dependencies=[TRAVEL_ONLY])
 def api_ai_catchup(
     request: Request,
     admin: User = Depends(require_admin),
@@ -2720,7 +2734,7 @@ def api_ai_catchup(
     return JSONResponse({"ok": True, "sent": n})
 
 
-@router.post("/api/ai/step2/retry")
+@router.post("/api/ai/step2/retry", dependencies=[TRAVEL_ONLY])
 def api_ai_step2_retry(
     request: Request,
     payload: dict = Body(...),
@@ -2763,7 +2777,7 @@ def api_ai_step2_retry(
     return JSONResponse({"ok": True, "requeued": n})
 
 
-@router.post("/api/ai/batch/{batch_id}/cancel")
+@router.post("/api/ai/batch/{batch_id}/cancel", dependencies=[TRAVEL_ONLY])
 def api_ai_batch_cancel(
     batch_id: int,
     request: Request,
@@ -2791,7 +2805,7 @@ def api_ai_batch_cancel(
     return JSONResponse(out)
 
 
-@router.post("/api/gpt/prompt")
+@router.post("/api/gpt/prompt", dependencies=[TRAVEL_ONLY])
 def api_save_gpt_prompt(
     request: Request,
     payload: dict = Body(...),
@@ -2816,7 +2830,7 @@ def api_save_gpt_prompt(
     return JSONResponse({"ok": True})
 
 
-@router.post("/api/gpt/style")
+@router.post("/api/gpt/style", dependencies=[TRAVEL_ONLY])
 async def api_upload_style(
     request: Request,
     file: UploadFile = File(...),
@@ -2853,7 +2867,7 @@ async def api_upload_style(
     return JSONResponse({"ok": True, "path": rel})
 
 
-@router.post("/api/gpt/signature")
+@router.post("/api/gpt/signature", dependencies=[TRAVEL_ONLY])
 async def api_upload_signature(
     request: Request,
     file: UploadFile = File(...),
@@ -3553,6 +3567,11 @@ def api_attention(
             severity="warn", items=slow,
         ))
 
+    # The quote posters see only what is true for a quote (quotes_view).
+    from .. import quotes_view as QV
+    if QV.is_quotes(project):
+        findings = QV.attention_for_quotes(findings)
+
     return JSONResponse({
         "ok": True,
         "project": {"id": project.id, "slug": project.slug, "name": project.name,
@@ -3656,7 +3675,7 @@ def api_attention_preview_title(
     })
 
 
-@router.post("/api/attention/retry_group")
+@router.post("/api/attention/retry_group", dependencies=[TRAVEL_ONLY])
 def api_attention_retry_group(
     request: Request,
     payload: dict = Body(...),
@@ -3746,7 +3765,7 @@ def api_attention_release(
     return JSONResponse({"ok": True, "freed": freed})
 
 
-@router.post("/api/images/unusable")
+@router.post("/api/images/unusable", dependencies=[TRAVEL_ONLY])
 def api_mark_unusable(
     request: Request,
     payload: dict = Body(...),
@@ -3774,6 +3793,9 @@ def api_mark_unusable(
     `return_to_pipeline` below reverses it, deliberately.
     """
     poster_ids = payload.get("poster_ids") or []
+    # Even from a travel tab, never a quote poster (quotes_view).
+    from ..quotes_view import refuse_quote_posters
+    refuse_quote_posters(db, poster_ids)
     reason = (payload.get("reason") or "").strip()
     if not poster_ids:
         raise HTTPException(400, "poster_ids is required.")
@@ -3802,7 +3824,7 @@ def api_mark_unusable(
     return JSONResponse({"ok": True, "count": len(posters)})
 
 
-@router.post("/api/images/return_to_pipeline")
+@router.post("/api/images/return_to_pipeline", dependencies=[TRAVEL_ONLY])
 def api_return_to_pipeline(
     request: Request,
     payload: dict = Body(...),
@@ -3816,6 +3838,9 @@ def api_return_to_pipeline(
     does by accident.
     """
     poster_ids = payload.get("poster_ids") or []
+    # Even from a travel tab, never a quote poster (quotes_view).
+    from ..quotes_view import refuse_quote_posters
+    refuse_quote_posters(db, poster_ids)
     if not poster_ids:
         raise HTTPException(400, "poster_ids is required.")
 
@@ -4710,7 +4735,7 @@ def _recall_targets(db: Session, project, scope: str, title_ids: list):
     return q.all()
 
 
-@router.post("/api/recall")
+@router.post("/api/recall", dependencies=[TRAVEL_ONLY])
 def api_recall(
     request: Request,
     payload: dict = Body(...),
@@ -4824,7 +4849,7 @@ def api_recall(
                          "uploads": uploads, "files": files})
 
 
-@router.post("/api/recall/preview")
+@router.post("/api/recall/preview", dependencies=[TRAVEL_ONLY])
 def api_recall_preview(
     request: Request,
     payload: dict = Body(...),
@@ -5136,7 +5161,7 @@ def serve_review_full(
     return Response(content=data, media_type=media)
 
 
-@router.post("/api/review/edited")
+@router.post("/api/review/edited", dependencies=[TRAVEL_ONLY])
 async def api_review_edited(
     request: Request,
     processed_id: int = Form(...),
@@ -5182,7 +5207,7 @@ async def api_review_edited(
     return JSONResponse({"ok": True, "label": label, "processed_id": row.id})
 
 
-@router.post("/api/review/variant/delete")
+@router.post("/api/review/variant/delete", dependencies=[TRAVEL_ONLY])
 def api_review_variant_delete(
     request: Request,
     payload: dict = Body(...),

@@ -15,6 +15,7 @@ cost far more to read, answer a different question, and on a mounted working
 copy `git status` cannot refresh its index — it reports stale answers with
 no warning.
 
+- **2026-12-08 16:22** · `[178.105.34.144]` · `5216aea0` · v321 · v321: uploader signs in again when FAA signs it out mid-run (node 1.38.0); a working upload batch is no longer marked stale or released by RELEASE ALL STALE; a stopped run's leftover uploads go back to the queue at the node's next ask
 - **2026-12-08 13:20** · `[178.105.34.144]` · `56fea192` · v320 · v320: one-click project buttons in the top bar (TR Travel Locations, QU Quote Posters), current one filled
 - **2026-12-08 13:11** · `[178.105.34.144]` · `c4c4744a` · v319 · v319: sales start date per account (earnings); listing check for one account or all; listing check start count no longer doubled
 - **2026-12-08 12:48** · `[178.105.34.144]` · `6414d7c2` · v318 · v318: daily upload run per project (start time, hours, new 'fixed hours'); quotes can run 10:00-22:00 with approved posters going out at once; two node tests repaired
@@ -44,4 +45,3 @@ no warning.
 - **2026-11-05 18:46** · `[178.105.34.144]` · `11ef0262` · v295 · v295: record each print file's enlargement settings; remake old print files with sharpen 80 + grain 4 (app/print_remake.py); Diagnostics counts old ones
 - **2026-11-05 18:19** · `[178.105.34.144]` · `011951bb` · v294 · v294: print files get sharpening 80 and grain 4 so Junique accepts them; deploy_cli.py lets the session deploy
 - **2026-11-05 03:17** · `[178.105.34.144]` · `232c814e` · v293 · the daily upload limit counts the last 24 hours; the node stops on a log-out or 3 failures in a row (node 1.35.0 to copy)
-- **2026-11-04 07:30** · `[178.105.34.144]` · `b7824680` · v292 · the Usage tab: what the OpenAI key costs, from its own token counts (tiles, spend and trend charts, filters); older batches filled in by a sweep

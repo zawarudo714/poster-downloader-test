@@ -3040,12 +3040,15 @@ def live_claim_nodes(db: Session, cutoff: datetime) -> set[str]:
     batch as stale while the node was listing a quote every ~3½ minutes,
     and the owner released 26 working rows from it.
     """
+    # An upload or a failed upload the node reported: both are work, and a
+    # run failing three in a row is alive. The node's name is kept on the
+    # row by report_uploaded / report_upload_failure for exactly this.
     return {
         name for (name,) in
         db.query(UploadTracking.claimed_by)
           .filter(UploadTracking.claimed_by.isnot(None),
-                  UploadTracking.uploaded_at.isnot(None),
-                  UploadTracking.uploaded_at >= cutoff)
+                  or_(UploadTracking.uploaded_at >= cutoff,
+                      UploadTracking.failed_at >= cutoff))
           .distinct().all()
         if name
     } | {
@@ -4522,7 +4525,13 @@ def report_uploaded(
     tracking.attempts = (tracking.attempts or 0) + 1
     tracking.last_error = None
     tracking.claimed_at = None
-    tracking.claimed_by = None
+    # The reporting node's name STAYS on the row: it is the evidence
+    # `live_claim_nodes` reads to tell a working node from a dead one. It
+    # was cleared here, so liveness never saw an uploading node at all
+    # (MEASURED 2026-12-08: live = {'render'} while win-vps-1 had listed a
+    # quote 3 minutes earlier). Every reader of `claimed_by` as a claim also
+    # filters status "uploading", so a name on a finished row claims nothing.
+    tracking.claimed_by = node
 
     # A successful upload proves whatever paused this account is over, so the
     # explanation goes with it. Every other error field in the app already
@@ -4634,7 +4643,7 @@ def report_upload_failure(
     tracking.failed_at = datetime.utcnow()       # the retry waits from here (v308)
     tracking.last_error = (error or "")[:4000]
     tracking.claimed_at = None
-    tracking.claimed_by = None
+    tracking.claimed_by = node      # evidence of life too: see report_uploaded
     if screenshot:
         tracking.last_screenshot = screenshot[:768]
 

@@ -75,21 +75,34 @@ def row(status="pending", node=None, claimed_min=None, uploaded_min=None):
 
 # ── 1 · a long batch on a live node is not stale ─────────────────────────
 # Node "busy" claimed 100 minutes ago and listed one 4 minutes ago.
-done = row("uploaded", node="busy", claimed_min=100, uploaded_min=4)
+# Through the REAL report, never a hand-set column: the first version of
+# this test wrote claimed_by on the uploaded row itself and passed, while
+# report_uploaded cleared it in production (MEASURED 2026-12-08, v321).
+done = row("uploading", node="busy", claimed_min=100)
 working = [row("uploading", node="busy", claimed_min=100) for _ in range(3)]
 # Node "dead" claimed 100 minutes ago and has said nothing since.
 dead = row("uploading", node="dead", claimed_min=100)
+# Node "failing" has only failed lately (3 in a row): still alive.
+failing = row("uploading", node="failing", claimed_min=100)
 db.commit()
+P.report_uploaded(db, tracking_id=done.id, node="busy")
+P.report_upload_failure(db, tracking_id=failing.id, node="failing", error="x",
+                        pause_immediate=False)
+db.commit()
+db.refresh(done)
+ok(done.claimed_by == "busy" and done.claimed_at is None,
+   "a reported upload keeps the node's name (the liveness evidence), not the claim time")
 
 cutoff = now - timedelta(minutes=int(P.get_setting(db, "claim_timeout_min")))
 live = P.live_claim_nodes(db, cutoff)
 ok("busy" in live and "dead" not in live, f"liveness: the node that just listed one is live ({live})")
+ok("failing" in live, "a node whose last reports were failures is alive too")
 ok(not P.claim_is_stale(working[0].claimed_at, "busy", cutoff, live),
    "a live node's 100-minute-old claim is not stale")
 ok(P.claim_is_stale(dead.claimed_at, "dead", cutoff, live), "a silent node's is")
 
 stalled = P.attention_count(db, proj)
-ok(stalled == 1, f"the Needs Attention number counts only the silent node's row ({stalled})")
+ok(stalled == 2, f"the Needs Attention number: the silent node's row + the one failed upload ({stalled})")
 
 diag = D.check_stale_claims(db, D.Scope(db, proj.id))
 # check_stale_claims reads the poster's claim (2 h); age both posters past it.

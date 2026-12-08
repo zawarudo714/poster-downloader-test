@@ -20,6 +20,10 @@ The runner's docstring lists every folder and file.
 - **Paused:** rendering waits when 200 finished quotes still hold full-size files on the server (the site importer
   pushes them to the Storage Box and deletes them) or when less than 15 GB is free. Re-render requests still run.
   Fix the importer, and the runner goes on by itself.
+- **Dislikes (v326):** `avoid.json` holds each quote's avoid list (the site writes it on RE-RENDER); every render and
+  newlook of that quote gets it as the CSV's `avoid` column. `avoid_menu.json` is the package's `avoid.py menu`,
+  rewritten once per package. A newlook that gives no new version writes `rerender_failed.csv`; the site then puts the
+  old poster back and undoes that re-render's ticks. Test: `tools/test_quotes_runner_avoid.py`.
 - **Never delete** `out/_work/` (the engine's look history) or `runner_state.json` (which done lines were handled).
 
 ## Tested

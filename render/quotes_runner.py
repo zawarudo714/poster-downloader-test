@@ -8,6 +8,12 @@ Folders (host /opt/poster/data/quotes = /data/quotes here = /app/data/quotes in 
   takedown.csv       quotes the package took out of the catalogue (quote_id, number, why): the site drops them.
   listing.csv        title + description + brand_line of every finished poster, rewritten once per package.
   requests/<id>.newlook   a re-render asked by the approve page (the site writes it). Done ones go to requests/done/.
+  avoid.json         {poster id: {"tokens": [...], "previous": [...]}}: what the owner never wants again on that
+                     quote (site writes it, 2026-12-08). Passed to the engine as the quotes CSV's `avoid` column on
+                     every render and newlook of that quote: the column is the engine's only memory of it.
+  avoid_menu.json    `engine/avoid.py menu` (every avoidable part, plain names), written once per package: the
+                     approve page's tick menu.
+  rerender_failed.csv  a newlook that gave no new version (id, at, why): the site brings the old poster back.
   out/               the engine's one work folder for every batch (never delete out/_work/).
   ready/<id>.v<version>/  a finished quote, moved out of out/ (like export.py): <id>-white.jpg, -black.jpg,
                      -white-text.png, -black-text.png, preview-white.jpg, preview-black.jpg (1200 px), meta.json.
@@ -40,6 +46,8 @@ ROOT = Path(os.environ.get("QUOTES_DIR", "/data/quotes"))
 ENGINE, OUT, BATCHES, REQ, READY_DIR = (ROOT / n for n in ("engine", "out", "batches", "requests", "ready"))
 READY, STATE, STATUS = ROOT / "ready.csv", ROOT / "runner_state.json", ROOT / "runner_status.json"
 TAKEDOWN, LISTING = ROOT / "takedown.csv", ROOT / "listing.csv"
+AVOID, MENU, NOLOOK = ROOT / "avoid.json", ROOT / "avoid_menu.json", ROOT / "rerender_failed.csv"
+NOLOOK_FIELDS = ["id", "at", "why"]
 CHUNK = 5
 TRIES = 2                      # chunk attempts per quote (the engine itself retries a technical error 3 times inside one)
 SCALE = os.environ.get("QUOTES_SCALE", "8")
@@ -190,8 +198,53 @@ def apply_package(state):
         applied.add(k)
     write_rows(TAKEDOWN, list(take.values()), ["quote_id", "number", "why", "package"])
     write_listing(latest)
+    write_menu()
     state.update(package=key, applied=sorted(applied))
     save(STATE, state)
+
+
+def write_menu():
+    """avoid_menu.json from the package's own `avoid.py menu` (HANDOFF.md: build the menu from it, never a copy, so
+    new parts show up by themselves). A package without avoid.py has no menu; that never stops the loop."""
+    if not (ENGINE / "engine" / "avoid.py").exists():
+        return
+    r = subprocess.run([sys.executable, "-I", "engine/avoid.py", "menu"], cwd=ENGINE, capture_output=True,
+                       text=True, encoding="utf-8")
+    try:
+        menu = json.loads(r.stdout)
+    except ValueError:
+        print(now(), f"avoid.py menu gave no JSON (exit {r.returncode}): {r.stderr[-300:]}", flush=True)
+        return
+    save(MENU, menu)
+
+
+def with_avoid(ids, rows, hdr):
+    """The rows of `ids` for the engine's CSV, each with the owner's avoid list for that quote (avoid.json) added to
+    any the batch row already has. Returns (rows, header)."""
+    store = load(AVOID, {})
+    out, any_avoid = [], False
+    for i in ids:
+        r = dict(rows[i])
+        toks = [t for t in str(r.get("avoid") or "").replace(",", ";").split(";") if t.strip()]
+        toks += [t for t in (store.get(i) or {}).get("tokens") or [] if t not in toks]
+        if toks:
+            r["avoid"] = "; ".join(t.strip() for t in toks)
+            any_avoid = True
+        out.append(r)
+    return out, (hdr + ["avoid"] if any_avoid and "avoid" not in hdr else hdr)
+
+
+def latest_version(pid):
+    return max((int(d.get("version") or 1) for d in read_csv(OUT / "done.csv") if d["id"] == pid), default=0)
+
+
+def why_no_version(pid, rc):
+    """Why a newlook left no new version: the engine's own lists, newest file first."""
+    for n in ("failed.csv", "needs-a-look.csv", "errors.csv"):
+        for r in read_csv(OUT / n):
+            if r.get("id") == pid:
+                return f"{n[:-4]}: {r.get('why') or r.get('warn') or 'no reason given'}"
+    return f"the engine stopped with exit {rc}" if rc else "the engine gave no new version"
 
 
 def write_rows(p, rows, fields):
@@ -302,8 +355,20 @@ def do_requests(state):
     if home:
         status("re-rendering", current=pid)
         rows, hdr = batch_rows(home)
-        rc = engine("newlook", str(write_chunk([rows[pid]], hdr, "newlook.csv")), str(OUT), pid)
+        before = latest_version(pid)
+        rc = engine("newlook", str(write_chunk(*with_avoid([pid], rows, hdr), "newlook.csv")), str(OUT), pid)
         print(now(), f"newlook {pid} exit {rc}", flush=True)
+        if latest_version(pid) <= before:
+            # No new version (no look left without the avoided parts, or an engine fault): the site must give the
+            # owner his old poster back, or the quote would wait as "re-rendering" for ever (rule 8).
+            why = why_no_version(pid, rc)
+            new = not NOLOOK.exists()
+            with open(NOLOOK, "a", encoding="utf-8", newline="") as f:
+                w = csv.DictWriter(f, fieldnames=NOLOOK_FIELDS)
+                if new:
+                    w.writeheader()
+                w.writerow({"id": pid, "at": now(), "why": why[:500]})
+            print(now(), f"newlook {pid}: no new version ({why})", flush=True)
     else:
         print(now(), f"request for unknown id {pid}: moved to requests/bad", flush=True)
     os.replace(req, dest / f"{req.stem}.{datetime.datetime.now():%Y%m%d-%H%M%S}.newlook")
@@ -349,7 +414,7 @@ def do_chunk(state):
             tried[i] = tried.get(i, 0) + 1
         save(STATE, state)
         status("rendering", batch=b.name, current=todo)
-        rc = engine("render", str(write_chunk([rows[i] for i in todo], hdr, "chunk.csv")), str(OUT))
+        rc = engine("render", str(write_chunk(*with_avoid(todo, rows, hdr), "chunk.csv")), str(OUT))
         print(now(), f"chunk exit {rc}", flush=True)
         harvest(state)
         return True
@@ -363,6 +428,8 @@ def main():
         status("waiting-for-engine", note="copy the locked engine to data/quotes/engine; lock.py verify must pass")
         time.sleep(600)
     state = load(STATE, {})
+    if not MENU.exists():
+        write_menu()                                          # a package installed before the runner knew menus
     while True:
         try:
             apply_package(state)                              # once per new engine package

@@ -32,7 +32,7 @@ import logging
 import os
 import re
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -195,6 +195,11 @@ def import_ready(db: Session, *, base: Path = None, budget_s: float = TICK_BUDGE
     proj = project(db)
     if proj is None or not proj.is_active:
         return out
+    try:
+        out["no_look_left"] = apply_rerender_failures(db, proj, base)
+    except Exception as e:                          # noqa: BLE001 — never blocks importing
+        db.rollback()
+        log.warning("Quote re-render failures not applied (tried again next tick): %s", e)
     problem = storage_problem(db, proj)
     if problem:
         out["blocked"] = problem
@@ -644,8 +649,184 @@ def widen_to_pairs(db: Session, decisions: list) -> list:
     return out
 
 
+# ═════════════════════════════════════════════════════════════════════════
+#  AVOID, PER QUOTE (owner 2026-12-08, quote_engine/DECISIONS.md)
+# ═════════════════════════════════════════════════════════════════════════
+# On RE-RENDER he ticks what he dislikes about that poster; that quote never
+# gets it again. Per quote only, never site-wide. The list lives in
+# <QUOTES_DIR>/avoid.json (written only here); the renderer passes it to the
+# engine as the `avoid` column on every render of that quote, since the
+# engine keeps no memory of it. "previous" is the list before the last
+# re-render: when the engine finds no look left, the old poster comes back
+# and the list goes back to "previous".
+AVOID_FILE, MENU_FILE, NOLOOK_FILE = "avoid.json", "avoid_menu.json", "rerender_failed.csv"
+_TOKEN = re.compile(r"^[a-z]+:[a-z0-9_.\-]+$")
+MAX_TOKENS = 300
+
+
+def _avoid_store(base: Path) -> dict:
+    try:
+        d = json.loads((base / AVOID_FILE).read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def avoid_of(pid: str, base: Path = None) -> list:
+    return list((_avoid_store(base or QUOTES_DIR).get(pid) or {}).get("tokens") or [])
+
+
+def clean_tokens(tokens) -> list:
+    """Only well-formed part:value tokens, lower case, each once, in order."""
+    out = []
+    for t in tokens or []:
+        t = "".join(str(t).split()).lower()
+        if _TOKEN.match(t) and t not in out:
+            out.append(t)
+    return out[:MAX_TOKENS]
+
+
+def _save_avoid(base: Path, store: dict) -> None:
+    base.mkdir(parents=True, exist_ok=True)
+    tmp = base / (AVOID_FILE + ".tmp")
+    tmp.write_text(json.dumps(store, indent=1, sort_keys=True), encoding="utf-8")
+    os.replace(tmp, base / AVOID_FILE)
+
+
+def set_avoid(pid: str, avoid, base: Path = None) -> None:
+    """One re-render of `pid`: remember the list before it, then the new one
+    (None = unchanged). Raises OSError before the request is written."""
+    base = base or QUOTES_DIR
+    store = _avoid_store(base)
+    old = list((store.get(pid) or {}).get("tokens") or [])
+    new = old if avoid is None else clean_tokens(avoid)
+    if not old and not new and pid not in store:
+        return                                   # nothing to remember
+    store[pid] = {"tokens": new, "previous": old}
+    _save_avoid(base, store)
+
+
+def avoid_menu(base: Path = None) -> list:
+    """Every avoidable part, as the engine's `avoid.py menu` prints it (the
+    renderer copies it once per package). [] before the first package that
+    has it."""
+    try:
+        m = json.loads(((base or QUOTES_DIR) / MENU_FILE).read_text(encoding="utf-8"))
+        return m if isinstance(m, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+_engine_avoid = {}
+
+
+def _engine_parts(look: dict, base: Path) -> list:
+    """The engine's own avoid.parts() for a poster rendered before posters
+    recorded their parts (imported from the locked package, never copied).
+    [] when the package has no avoid.py."""
+    path = base / "engine" / "engine" / "avoid.py"
+    try:
+        key = (str(path), path.stat().st_mtime)
+    except OSError:
+        return []
+    mod = _engine_avoid.get(key)
+    if mod is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("faa_engine_avoid", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _engine_avoid.clear()
+        _engine_avoid[key] = mod
+    return list(mod.parts(look))
+
+
+def look_parts(db: Session, processed_ids: list, base: Path = None) -> dict:
+    """What a quote's posters are made of, for the tick menu: {parts: [{token,
+    part, name}] (both colours, each token once), avoided: the quote's list}.
+    From the ready folder's meta.json: the engine's `look_parts` when the
+    poster has it, else avoid.parts() of its raw `look`."""
+    base = base or QUOTES_DIR
+    parts, seen, pid_seen = [], set(), ""
+    for pi in (db.query(ProcessedImage).filter(ProcessedImage.id.in_(list(processed_ids or []))).all()):
+        poster = db.query(SavedPoster).filter_by(id=pi.saved_poster_id).first()
+        pid = poster_id_of(poster) if poster else ""
+        if not pid:
+            continue
+        pid_seen = pid_seen or pid
+        try:
+            meta = json.loads((base / "ready" / f"{pid}.v{int(pi.attempt or 1)}" / "meta.json")
+                              .read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for row in (meta.get("manifest") or {}).values():
+            got = []
+            try:
+                if row.get("look_parts"):
+                    got = json.loads(row["look_parts"])
+                elif row.get("look"):
+                    got = _engine_parts(json.loads(row["look"]), base)
+            except Exception as e:                  # noqa: BLE001 — a menu without parts, never a 500
+                log.warning("Quote look parts unreadable for %s: %s", pid, e)
+            for x in got:
+                if isinstance(x, dict) and x.get("token") and x["token"] not in seen:
+                    seen.add(x["token"])
+                    parts.append({k: x.get(k, "") for k in ("token", "part", "name")})
+    return {"parts": parts, "avoided": avoid_of(pid_seen, base) if pid_seen else []}
+
+
+def apply_rerender_failures(db: Session, proj: Project, base: Path = None) -> int:
+    """A re-render that gave no new version (rerender_failed.csv, written by
+    the renderer): the quote's pictures are back on the approve page as they
+    were, and its avoid list goes back to what it was before that re-render
+    (the engine: "offer the owner a shorter list"). Each line once."""
+    import csv
+    from . import pipeline as P
+    base = base or QUOTES_DIR
+    path = base / NOLOOK_FILE
+    if not path.exists():
+        return 0
+    st = _state(base)
+    applied = set(st.get("nolook_applied") or [])
+    recent = list(st.get("nolook_recent") or [])
+    store, store_changed, n = _avoid_store(base), False, 0
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        lines = [r for r in csv.DictReader(f) if r.get("id")]
+    for r in lines:
+        key = f"{r['id']}|{r.get('at', '')}"
+        if key in applied:
+            continue
+        posters = (db.query(SavedPoster)
+                     .filter(SavedPoster.source_url == f"quote:{r['id']}",
+                             SavedPoster.deleted_at.is_(None)).all())
+        title = None
+        for poster in posters:
+            pics = (db.query(ProcessedImage).filter(ProcessedImage.saved_poster_id == poster.id)
+                      .order_by(ProcessedImage.id.desc()).all())
+            if not pics or any(p.is_current for p in pics) or (pics[0].review_status or "") != "rerun":
+                continue                     # a newer version came in, or it was decided meanwhile
+            pics[0].is_current, pics[0].review_status = 1, "pending"
+            title = title or db.query(MasterTitle).filter_by(id=poster.master_title_id).first()
+            n += 1
+        entry = store.get(r["id"])
+        if entry is not None and entry.get("tokens") != entry.get("previous"):
+            entry["tokens"] = list(entry.get("previous") or [])
+            store_changed = True
+        if title is not None:
+            P.recompute_title_status(db, title)
+            recent.append({"number": title.external_id, "title": title.title, "why": r.get("why", ""),
+                           "at": r.get("at", "")})
+        applied.add(key)
+    if store_changed:
+        _save_avoid(base, store)
+    db.commit()                                  # the rows first: a crash here retries the line next tick
+    st["nolook_applied"] = sorted(applied)
+    st["nolook_recent"] = recent[-20:]
+    _save_state(base, st)
+    return n
+
+
 def request_rerender(db: Session, processed: ProcessedImage, *, by: str,
-                     base: Path = None) -> str:
+                     base: Path = None, avoid=None) -> str:
     """
     RE-RENDER on the approve page: both colours get a new look from the
     engine (`newlook`). Writes requests/<poster id>.newlook for the renderer
@@ -653,6 +834,9 @@ def request_rerender(db: Session, processed: ProcessedImage, *, by: str,
     the new version is imported. There is no limit on how often: the owner
     re-renders until he likes it (2026-12-08, quote_engine/DECISIONS.md:
     the 3-re-render park rule was "not ideal with scenarios like this").
+    `avoid`: the quote's whole avoid list as the tick menu left it (None =
+    the page sent none: the list stays as it is). Written BEFORE the request,
+    so the renderer never takes the request with the old list.
     Returns 'requested'. Raises OSError if the request file cannot be
     written, before anything is changed.
     """
@@ -666,6 +850,11 @@ def request_rerender(db: Session, processed: ProcessedImage, *, by: str,
     pid = poster_id_of(poster) if poster else ""
     if not pid:
         raise OSError("this poster has no engine id, so it cannot be re-rendered")
+    # The partner colour's decision comes second in the same save, its
+    # picture already taken out by the first: the list was set then, and its
+    # "previous" (what a failure goes back to) must stay the one before it.
+    if not ((processed.review_status or "") == "rerun" and not processed.is_current):
+        set_avoid(pid, avoid, base)
     req = base / "requests"
     req.mkdir(parents=True, exist_ok=True)
     tmp = req / f".{pid}.newlook.tmp"
@@ -692,4 +881,8 @@ def page_counts(db: Session, proj: Project) -> dict:
     return {"parked": count(ProcessedImage.review_status == PARKED,
                             ProcessedImage.is_current == 1),
             "rerendering": rerendering,
+            # Re-renders with no look left in the last 2 days (the old poster
+            # came back), the newest last. `at` is the renderer's local time.
+            "no_look_left": [r for r in (_state(QUOTES_DIR).get("nolook_recent") or [])
+                             if str(r.get("at") or "") >= (datetime.now() - timedelta(days=2)).isoformat()][-5:],
             "storage_problem": storage_problem(db, proj)}

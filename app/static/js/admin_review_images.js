@@ -1970,6 +1970,10 @@
     if (r.failed) parts.push(`${Number(r.failed)} failed in the engine`);
     parts.push(`${Number(q.rerendering) || 0} quote(s) being re-rendered`);
     if (Number(q.parked)) parts.push(`${Number(q.parked)} set aside (old re-render limit)`);
+    (q.no_look_left || []).forEach((f) => {
+      parts.push(`<span class="error">No look left for quote ${esc(f.number)} (${esc(f.title)}) without `
+        + `your ticks: its old ${PD.noun} is back, and the ticks of that re-render were taken off</span>`);
+    });
     box.innerHTML = parts.join(' · ')
       + (q.storage_problem ? `<div class="error">${esc(q.storage_problem)}</div>` : '')
       + (r.state === 'error' && r.last_error
@@ -2013,6 +2017,7 @@
   }
   function goPage(p) {
     flipped = false;
+    avoidOpen = null;
     const last = pageCount() - 1;
     index = Math.min(Math.max(0, p), last) * perPage;
     renderQuotes();
@@ -2037,6 +2042,7 @@
         : m === 'unusable' ? 'is-drop' : '';
       const word = m === 'approve' ? 'KEEP' : m === 'rerun' ? 'RE-RENDER'
         : m === 'unusable' ? 'DROP' : 'not marked';
+      const ticks = m === 'rerun' ? avoidCount(t) : 0;
       return `
         <figure class="quote-card ${cls}" data-quote-card="${i}">
           <img src="${esc(v.preview_url)}" alt="" loading="eager" data-quote-img>
@@ -2044,7 +2050,10 @@
             <span class="mono">${esc(t.external_id)}.</span> ${esc(t.title)}
             <span class="muted mono" data-quote-colour>${colourLabel(img, v)}</span>
             <span class="quote-mark mono">${word}</span>
+            ${m === 'rerun' ? `<button type="button" class="btn btn-tiny avoid-open" data-avoid-open="${i}"
+              title="What you dislike about this ${PD.noun}: this quote never gets it again">DISLIKES${ticks ? ` (${ticks})` : ''}</button>` : ''}
           </figcaption>
+          ${m === 'rerun' && avoidOpen === i ? avoidPanelHtml(t) : ''}
         </figure>`;
     }).join('');
     $('[data-quotes-page]').textContent = `page ${page + 1} of ${pageCount()}`;
@@ -2191,7 +2200,132 @@
     const t = titles[i];
     if (!t) return;
     setQuoteMark(t, quoteMark(t) === tickMode ? '' : tickMode);
+    // A new RE-RENDER mark opens its tick menu at once (ticking is
+    // optional); unmarking closes it.
+    if (quoteMark(t) === 'rerun') openAvoid(i);
+    else if (avoidOpen === i) avoidOpen = null;
     renderQuotes();
+  }
+
+  // ── DISLIKES: AVOID PER QUOTE (owner, 2026-12-08) ───────────────────
+  // On a RE-RENDER mark he ticks what he dislikes about that poster; that
+  // quote never gets it again (per quote only, never site-wide). The menu
+  // is the poster's own parts (the engine's plain names), what the quote
+  // already avoids, and MORE: everything the engine can avoid. The whole
+  // list rides on the mark (`avoid`) to SAVE; the server keeps it for the
+  // renderer. A mark whose menu never loaded sends no list: it stays as is.
+  let avoidOpen = null;                 // the quote's place in the batch
+  let avoidMore = false;
+  let avoidMenu = null;                 // the engine's menu, once a page
+  const lookCache = new Map();          // quote number -> {parts, avoided} | 'loading' | 'error'
+  const quoteKey = (t) => String(t.external_id);
+  function quoteDecision(t) { return decisions.get(t.images[0].poster_id); }
+  function avoidSet(t) {
+    const d = quoteDecision(t);
+    if (d && Array.isArray(d.avoid)) return new Set(d.avoid);
+    const look = lookCache.get(quoteKey(t));
+    return new Set(look && look.avoided ? look.avoided : []);
+  }
+  function avoidCount(t) { return avoidSet(t).size; }
+  function setAvoid(t, set) {
+    t.images.forEach((img) => {
+      const d = decisions.get(img.poster_id);
+      if (d && d.action === 'rerun') d.avoid = [...set];
+    });
+    saveDecisions();
+  }
+  function menuName(token) {
+    const m = (avoidMenu || []).find((x) => x.token === token);
+    return m ? `${m.part}: ${m.name}` : token;
+  }
+  function tickRow(token, label, on) {
+    return `<label class="avoid-row"><input type="checkbox" data-avoid-token="${esc(token)}"${on ? ' checked' : ''}>
+      ${esc(label)}</label>`;
+  }
+  function avoidPanelHtml(t) {
+    const look = lookCache.get(quoteKey(t));
+    const head = '<div class="avoid-head">What don’t you like? <span class="muted">(optional · this quote only)</span></div>';
+    const foot = '<div class="avoid-foot"><button type="button" class="btn btn-tiny" data-avoid-done>DONE</button>'
+      + ' <span class="muted">Esc or Enter closes</span></div>';
+    if (!look || look === 'loading') {
+      return `<div class="avoid-panel" data-avoid-panel>${head}<div class="muted">loading…</div>${foot}</div>`;
+    }
+    if (look === 'error') {
+      return `<div class="avoid-panel" data-avoid-panel>${head}<div class="error">Could not load this ${PD.noun}’s
+        parts. It will still be re-rendered, with no new dislikes.</div>${foot}</div>`;
+    }
+    const on = avoidSet(t);
+    const shown = new Set();
+    let html = '';
+    if (look.parts.length) {
+      html += `<div class="avoid-sec">This ${PD.noun} uses</div>`;
+      look.parts.forEach((p) => {
+        shown.add(p.token);
+        html += tickRow(p.token, `${p.part}: ${p.name}`, on.has(p.token));
+      });
+    }
+    const older = [...on].filter((tok) => !shown.has(tok));
+    if (older.length) {
+      html += '<div class="avoid-sec">Already avoided on this quote</div>';
+      older.forEach((tok) => { shown.add(tok); html += tickRow(tok, menuName(tok), true); });
+    }
+    const menu = (avoidMenu || []).filter((m) => !shown.has(m.token));
+    if (menu.length) {
+      html += `<button type="button" class="btn btn-tiny avoid-more" data-avoid-more>${avoidMore ? 'LESS' : 'MORE…'}</button>`;
+      if (avoidMore) {
+        let part = '';
+        menu.forEach((m) => {
+          if (m.part !== part) { part = m.part; html += `<div class="avoid-sec">${esc(part)}</div>`; }
+          html += tickRow(m.token, m.name, on.has(m.token));
+        });
+      }
+    }
+    return `<div class="avoid-panel" data-avoid-panel>${head}<div class="avoid-list">${html}</div>${foot}</div>`;
+  }
+  function refreshAvoid() {
+    const i = avoidOpen;
+    const card = i === null ? null : document.querySelector(`[data-quote-card="${i}"]`);
+    const panel = card && card.querySelector('[data-avoid-panel]');
+    if (panel && titles[i]) {
+      const keep = (panel.querySelector('.avoid-list') || {}).scrollTop || 0;
+      panel.outerHTML = avoidPanelHtml(titles[i]);
+      const list = card.querySelector('.avoid-list');
+      if (list) list.scrollTop = keep;
+    }
+  }
+  async function openAvoid(i) {
+    const t = titles[i];
+    if (!t) return;
+    avoidOpen = i;
+    avoidMore = false;
+    const k = quoteKey(t);
+    if (lookCache.has(k) && lookCache.get(k) !== 'error') return;
+    lookCache.set(k, 'loading');
+    try {
+      const ids = t.images.map((img) => shownVersion(img).processed_id).join(',');
+      const r = await fetch(`${API}/quotes/look?ids=${encodeURIComponent(ids)}`);
+      if (!r.ok) throw new Error(String(r.status));
+      const d = await r.json();
+      lookCache.set(k, { parts: d.parts || [], avoided: d.avoided || [] });
+      if (!avoidMenu && Array.isArray(d.menu)) avoidMenu = d.menu;
+      // The list starts as the quote's own, so SAVE sends it whole.
+      if (quoteMark(t) === 'rerun' && !Array.isArray((quoteDecision(t) || {}).avoid)) {
+        setAvoid(t, new Set(d.avoided || []));
+      }
+    } catch (e) {
+      lookCache.set(k, 'error');
+    }
+    refreshAvoid();
+  }
+  function closeAvoid() {
+    if (avoidOpen === null) return;
+    avoidOpen = null;
+    renderQuotes();
+  }
+  function tickAvoid(t, token, on) {
+    const set = avoidSet(t);
+    if (on) set.add(token); else set.delete(token);
+    setAvoid(t, set);
   }
 
   function quotesKey(e) {
@@ -2201,6 +2335,11 @@
     if (zoomAt !== null) {
       if (e.key === 'Escape') closeQuoteZoom();
       else if (e.key.toLowerCase() === 'f') flipColours();
+      e.preventDefault();
+      return;
+    }
+    if (avoidOpen !== null && (e.key === 'Escape' || e.key === 'Enter')) {
+      closeAvoid();
       e.preventDefault();
       return;
     }
@@ -2230,6 +2369,7 @@
         const first = pageOf(index) * perPage;
         perPage = Number(pp.value) || 6;
         flipped = false;
+        avoidOpen = null;
         try { localStorage.setItem(PER_PAGE_KEY, String(perPage)); } catch (e) { /* convenience only */ }
         index = first;
         renderQuotes();
@@ -2237,8 +2377,31 @@
     }
     document.addEventListener('click', (e) => {
       if (e.target.closest('[data-quote-zoom-close]')) { closeQuoteZoom(); return; }
+      // The dislikes menu and its button never mark or unmark the poster.
+      const opener = e.target.closest('[data-avoid-open]');
+      if (opener) {
+        const i = Number(opener.dataset.avoidOpen);
+        if (avoidOpen === i) { closeAvoid(); return; }
+        openAvoid(i);
+        renderQuotes();
+        return;
+      }
+      if (e.target.closest('[data-avoid-panel]')) {
+        if (e.target.closest('[data-avoid-done]')) closeAvoid();
+        else if (e.target.closest('[data-avoid-more]')) { avoidMore = !avoidMore; refreshAvoid(); }
+        return;
+      }
       const card = e.target.closest('[data-quote-card]');
       if (card) clickQuote(Number(card.dataset.quoteCard));
+    });
+    document.addEventListener('change', (e) => {
+      const box = e.target.closest('[data-avoid-token]');
+      if (!box || avoidOpen === null || !titles[avoidOpen]) return;
+      const t = titles[avoidOpen];
+      tickAvoid(t, box.dataset.avoidToken, box.checked);
+      const btn = document.querySelector(`[data-avoid-open="${avoidOpen}"]`);
+      const n = avoidCount(t);
+      if (btn) btn.textContent = `DISLIKES${n ? ` (${n})` : ''}`;
     });
     // The middle button: on a poster it opens the zoom box (and never the
     // browser's autoscroll); while the box is open it closes it. In the
@@ -2629,6 +2792,9 @@
         // the same reason the colour is: a signature you never moved still
         // needs a placement recorded.
         signature: v.signature ? sigFor(v) : null,
+        // QUOTES (v326): the quote's whole dislikes list on a RE-RENDER;
+        // left out when its menu never loaded (the list stays as it is).
+        avoid: d && d.action === 'rerun' && fate !== 'left' && Array.isArray(d.avoid) ? d.avoid : undefined,
       });
     }));
 

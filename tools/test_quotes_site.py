@@ -34,6 +34,7 @@ import os
 import shutil
 import sys
 import tempfile
+from datetime import datetime
 from pathlib import Path
 
 _TMP = Path(tempfile.mkdtemp(prefix="pd_quotes_test_"))
@@ -258,6 +259,59 @@ cur = (db.query(M.ProcessedImage).join(M.SavedPoster)
          .filter(M.SavedPoster.master_title_id == t2.id, M.ProcessedImage.is_current == 1).all())
 ok(len(cur) == 2 and all(p.review_status == "pending" and p.attempt == 2 for p in cur),
    "both posters back to pending as version 2")
+
+# ── DISLIKES: avoid per quote (owner 2026-12-08, v326) ─────────────────
+pid2 = TITLES[2][0]
+_eng = ROOT.parent / "quote_engine" / "FAA-engine" / "engine" / "avoid.py"
+ok(_eng.is_file(), "the engine package with avoid.py is beside the repo (the fallback below uses it)")
+(QD / "engine" / "engine").mkdir(parents=True, exist_ok=True)
+shutil.copyfile(_eng, QD / "engine" / "engine" / "avoid.py")
+_meta_p = QD / "ready" / f"{pid2}.v2" / "meta.json"
+_meta = json.loads(_meta_p.read_text(encoding="utf-8"))
+_meta["manifest"] = {   # white: recorded by the new engine; black: an older poster, raw look only
+    "white": {"colourway": "white", "look_parts": json.dumps([
+        {"token": "treatment:hero", "part": "Text style", "name": "Key word very large, the rest small"},
+        {"token": "group:highlight", "part": "Key word", "name": "Highlighted or enlarged key word"}])},
+    "black": {"colourway": "black", "look": json.dumps(
+        {"layout": "center", "treatment": "roman", "tint": "key", "ink": "black", "frame": "none", "body": "caslon"})}}
+_meta_p.write_text(json.dumps(_meta), encoding="utf-8")
+v2_ids = [p.id for p in cur]
+look = Q.look_parts(db, v2_ids, base=QD)
+toks = [x["token"] for x in look["parts"]]
+ok(toks[:2] == ["treatment:hero", "group:highlight"], f"the poster's recorded parts come first ({toks})")
+ok({"layout:center", "treatment:roman", "body:caslon"} <= set(toks) and "tint:key" not in toks,
+   "an older poster's parts come from the engine's avoid.parts() (one ink: no colour-use part)")
+ok(len(toks) == len(set(toks)) and look["avoided"] == [], "each part once; nothing avoided yet")
+(QD / "avoid_menu.json").write_text(json.dumps([{"token": "group:highlight", "part": "Group", "name": "H"}]),
+                                    encoding="utf-8")
+api = PA.api_quotes_look(None, ids=",".join(map(str, v2_ids)), admin=boss, db=db)
+ok(api["menu"][0]["token"] == "group:highlight" and api["parts"] == look["parts"],
+   "the look API gives the parts, the list and the engine's menu")
+
+# both colours sent (as the page does): the list is set once, "previous" stays the list before it
+out = decide({"processed_id": v2_ids[0], "action": "rerun", "avoid": ["group:highlight", "Treatment:Hero", "bad token!"]},
+             {"processed_id": v2_ids[1], "action": "rerun", "avoid": ["group:highlight", "Treatment:Hero", "bad token!"]})
+store = json.loads((QD / "avoid.json").read_text(encoding="utf-8"))
+ok(store[pid2] == {"tokens": ["group:highlight", "treatment:hero"], "previous": []},
+   f"the list is kept, cleaned, with what it was before ({store.get(pid2)})")
+ok((QD / "requests" / f"{pid2}.newlook").is_file(), "and the re-render was asked for")
+Q.set_avoid("other-quote", ["tint:key"], QD)
+Q.set_avoid("other-quote", None, QD)
+ok(Q.avoid_of("other-quote", QD) == ["tint:key"], "a re-render with no list sent keeps the quote's list")
+ok(Q.avoid_of(pid2, QD) == ["group:highlight", "treatment:hero"], "another quote's list is untouched")
+
+# the engine found no look left: the old poster comes back, the list goes back
+with open(QD / "rerender_failed.csv", "w", encoding="utf-8", newline="") as f:
+    f.write("id,at,why\n" + f"{pid2},{datetime.now().isoformat(timespec='seconds')},failed: no look left\n")
+got = Q.import_ready(db, base=QD)
+db.expire_all()
+back = db.query(M.ProcessedImage).filter(M.ProcessedImage.id.in_(v2_ids)).all()
+ok(got.get("no_look_left") == 2 and all(p.is_current == 1 and p.review_status == "pending" for p in back),
+   f"no look left: both colours of version 2 are back on the approve page ({got.get('no_look_left')})")
+ok(Q.avoid_of(pid2, QD) == [], "and the ticks of that re-render are taken off")
+ok(Q.apply_rerender_failures(db, proj, QD) == 0, "a failure line is applied once")
+ok([r["number"] for r in Q.page_counts(db, proj)["no_look_left"]] == [2],
+   "the approve page is told which quote had no look left")
 
 # no re-render limit (owner 2026-12-08): quote 4 already at version 4 still
 # asks the renderer for a new look, and nothing parks

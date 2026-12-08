@@ -16,7 +16,20 @@
   .quotes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
                  gap: 14px; margin-top: 12px; }
   .quote-card { margin: 0; padding: 6px; border: 4px solid transparent; border-radius: 6px;
-                cursor: pointer; background: var(--panel, transparent); }
+                cursor: pointer; background: var(--panel, transparent); position: relative; }
+  /* DISLIKES (v326): the tick menu over a RE-RENDER card */
+  .quote-card .avoid-open { margin-left: 6px; padding: 1px 6px; font-size: 11px; }
+  .avoid-panel { position: absolute; left: 0; top: 0; z-index: 20; width: max(100%, 320px);
+                 max-height: 78vh; display: flex; flex-direction: column; cursor: default;
+                 background: #15161c; border: 2px solid #e9c33d; border-radius: 6px;
+                 padding: 8px 10px; font-size: 13px; box-shadow: 0 8px 28px rgba(0,0,0,.6); }
+  .avoid-head { font-weight: 600; margin-bottom: 6px; }
+  .avoid-list { overflow-y: auto; flex: 1 1 auto; }
+  .avoid-sec { margin: 8px 0 3px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; opacity: .7; }
+  .avoid-row { display: block; padding: 2px 0; cursor: pointer; }
+  .avoid-row input { margin-right: 6px; vertical-align: -2px; }
+  .avoid-more { margin-top: 8px; }
+  .avoid-foot { margin-top: 8px; }
   .quote-card img { width: 100%; max-height: 62vh; object-fit: contain; display: block; }
   .quote-card figcaption { font-size: 13px; margin-top: 4px; }
   .quote-card .quote-mark { float: right; }
@@ -190,7 +203,8 @@
           <span class="mono">&larr; &rarr;</span> pages ·
           <span class="mono">F</span> flip colours ·
           middle-click a {{ noun }} to see it large (wheel zooms, drag moves, Esc closes).
-          A mark covers both colours of the quote.
+          A mark covers both colours of the quote. A RE-RENDER mark opens its dislikes: tick what you don't like
+          and that quote never gets it again (this quote only; DISLIKES on the card reopens it).
         </p>
         {# THE ZOOM BOX (owner, 2026-12-08): middle-click a poster and it
            opens large; the wheel zooms and a drag moves it through the

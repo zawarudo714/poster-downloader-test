@@ -15,6 +15,7 @@ cost far more to read, answer a different question, and on a mounted working
 copy `git status` cannot refresh its index — it reports stale answers with
 no warning.
 
+- **2026-12-08 22:46** · `[178.105.34.144]` · `4087310f` · v325 · v325: no re-render limit on quotes: a quote can be re-rendered as often as the owner likes (the 3-times park rule is gone)
 - **2026-12-08 17:45** · `[178.105.34.144]` · `a341f88b` · v324 · v324: a quote's two colours never go up side by side: the batch order keeps them apart (also from the account's last upload and last failure), the node re-checks before every upload after a failure (node 1.39.0), and Diagnostics watches for any pair
 - **2026-12-08 16:52** · `[178.105.34.144]` · `14102144` · v323 · v323: approve page: F flips every poster on the page to its other colour in place; the other colours and the next page load in the background; middle-click a poster to see it large (wheel zooms, drag moves, Esc closes)
 - **2026-12-08 16:27** · `[178.105.34.144]` · `b402cbbe` · v322 · v322: the 'is the upload machine still working' check now sees the uploader (a reported upload keeps the machine's name; failures count as work), so a running batch is not marked stale
@@ -44,4 +45,3 @@ no warning.
 - **2026-11-17 11:17** · `[178.105.34.144]` · `e2470d2d` · v298 · v298: Usage keeps the project menu; server prices and worker pay by month on Usage; 24th server-bill pill with Paid tick; readable date boxes
 - **2026-11-17 10:55** · `[178.105.34.144]` · `7f38cb8a` · v297 · v297: remove the Google place check (version number)
 - **2026-11-17 10:53** · `[178.105.34.144]` · `c167a08c` · v296 · v297: remove the Google place check
-- **2026-11-05 19:18** · `[178.105.34.144]` · `9b50404e` · v296 · v296: Junique list for the laptop fetch tool; fetch and upload tools

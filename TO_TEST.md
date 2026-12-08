@@ -1567,6 +1567,14 @@ delete it there by hand.
 - **Middle-click** a poster: it opens large. The wheel zooms at the mouse; hold the left button and drag to move. **F** flips the colour and keeps the zoom. **Esc**, the middle button or a click beside the poster closes it.
 - If the screen reloads, or a press of 9 while the box is open keeps the page behind it, that is a fault.
 
+## 132. APPROVE PAGE: DISLIKES ON A RE-RENDER — v326
+
+- In RE-RENDER mode, click a poster. A box opens over it: "What don't you like?", listing what this poster is made of in plain words (for example "Key word: Highlighted or enlarged key word").
+- Tick what you dislike and press DONE (or Esc / Enter). The card's button now says DISLIKES (1). It reopens the box.
+- MORE lists everything else the engine can avoid. Ticking nothing is fine: it is a normal re-render.
+- SAVE. When the new version arrives, it has none of the ticked things. Re-render it again: the box shows the old ticks already ticked under "Already avoided on this quote".
+- If the engine finds no look left, the start screen says so in red, the old poster is back on the approve page, and that re-render's ticks are taken off.
+
 ## NOT ON THIS LIST, ON PURPOSE
 
 **Re-importing the catalogue.** No longer needed at all — corrected

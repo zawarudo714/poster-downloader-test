@@ -3981,6 +3981,24 @@ def _quotes_start_screen(db: Session, project) -> dict:
     return {"quotes": {**Q.page_counts(db, project), "runner": Q.runner_status()}}
 
 
+@router.get("/api/quotes/look")
+def api_quotes_look(
+    request: Request,
+    ids: str = Query(""),
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """
+    The RE-RENDER tick menu of one quote (owner, 2026-12-08): what its
+    posters are made of, what the quote already avoids, and every part the
+    engine can avoid. Read only. `ids`: the quote's picture ids, comma
+    separated.
+    """
+    from .. import quotes as Q
+    want = [int(x) for x in ids.split(",") if x.strip().isdigit()][:4]
+    return {**Q.look_parts(db, want), "menu": Q.avoid_menu()}
+
+
 @router.get("/api/review/dates")
 def api_review_dates(
     request: Request,
@@ -5373,9 +5391,13 @@ def api_review_decide(
             continue
         if action == "rerun" and quotes_mode:
             # A new look from the engine for BOTH colours, as often as he
-            # likes (no limit since v325); nothing is painted here.
+            # likes (no limit since v325); nothing is painted here. `avoid`:
+            # the quote's whole list as the tick menu left it (v326), or
+            # absent when the menu never loaded (the list stays as it is).
+            avoid = item.get("avoid")
             try:
-                Q.request_rerender(db, processed, by=admin.username)
+                Q.request_rerender(db, processed, by=admin.username,
+                                   avoid=avoid if isinstance(avoid, list) else None)
             except OSError as e:
                 db.rollback()
                 raise HTTPException(500, f"Could not ask the renderer for a new "

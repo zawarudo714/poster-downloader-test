@@ -316,6 +316,11 @@ def api_overview(
     # up, which is indistinguishable from a hang.
     now = datetime.utcnow()
     in_flight = []
+    # STALE means what the reaper means: past the timeout AND its node has
+    # gone quiet (P.claim_is_stale). Claim age alone marked a whole healthy
+    # upload batch stale (MEASURED 2026-12-08).
+    flight_cutoff = now - timedelta(minutes=int(P.get_setting(db, "claim_timeout_min")))
+    flight_live = P.live_claim_nodes(db, flight_cutoff)
 
     processing_rows = (
         db.query(SavedPoster, MasterTitle)
@@ -343,7 +348,8 @@ def api_overview(
             "elapsed_s": elapsed,
             # The dispatcher reaps a claim once it goes stale; surface that so a
             # long-running image reads differently from an abandoned one.
-            "stale": bool(elapsed and elapsed > int(P.get_setting(db, "claim_timeout_min")) * 60),
+            "stale": P.claim_is_stale(poster.claimed_at, poster.claimed_by,
+                                      flight_cutoff, flight_live),
         })
 
     uploading_rows = (
@@ -371,7 +377,8 @@ def api_overview(
             "account": account.name,
             "node": tracking.claimed_by,
             "elapsed_s": elapsed,
-            "stale": bool(elapsed and elapsed > int(P.get_setting(db, "claim_timeout_min")) * 60),
+            "stale": P.claim_is_stale(tracking.claimed_at, tracking.claimed_by,
+                                      flight_cutoff, flight_live),
         })
 
     process_failures = (
@@ -1801,6 +1808,14 @@ def api_release_inflight(
                       UploadTracking.claimed_at < cutoff)
               .all()
         )
+        # Never a live node's work: releasing what it is still uploading
+        # lets the next claim hand the same picture out twice. The same
+        # rule the reaper uses (P.claim_is_stale).
+        live = P.live_claim_nodes(db, cutoff)
+        posters = [p for p in posters
+                   if P.claim_is_stale(p.claimed_at, p.claimed_by, cutoff, live)]
+        rows = [r for r in rows
+                if P.claim_is_stale(r.claimed_at, r.claimed_by, cutoff, live)]
     else:
         poster_ids = payload.get("poster_ids") or []
         tracking_ids = payload.get("tracking_ids") or []
@@ -3397,6 +3412,10 @@ def api_attention(
     # died between claiming and reporting, this is the only place it shows.
     timeout_s = int(P.get_setting(db, "claim_timeout_min", project=project) or 30) * 60
     cutoff = now - timedelta(seconds=timeout_s)
+    # Only what its node stopped working on (P.claim_is_stale). Claim age
+    # alone listed a whole healthy upload batch here, every batch, because
+    # a batch of 40 takes longer than the timeout (MEASURED 2026-12-08).
+    live = P.live_claim_nodes(db, cutoff)
     stalled = []
     for poster, t in (
         db.query(SavedPoster, MasterTitle)
@@ -3405,6 +3424,8 @@ def api_attention(
                   SavedPoster.claimed_at.isnot(None),
                   SavedPoster.claimed_at < cutoff,
                   SavedPoster.deleted_at.is_(None), scope)
+          .filter(or_(SavedPoster.claimed_by.is_(None),
+                      SavedPoster.claimed_by.notin_(live or [""])))
           .limit(limit).all()
     ):
         stalled.append({"kind": "poster", "poster_id": poster.id, **title_of(t),
@@ -3418,6 +3439,8 @@ def api_attention(
                   UploadTracking.project_id == project.id,
                   UploadTracking.claimed_at.isnot(None),
                   UploadTracking.claimed_at < cutoff)
+          .filter(or_(UploadTracking.claimed_by.is_(None),
+                      UploadTracking.claimed_by.notin_(live or [""])))
           .limit(limit).all()
     ):
         stalled.append({"kind": "tracking", "tracking_id": tr.id, "poster_id": poster.id,

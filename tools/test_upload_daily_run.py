@@ -72,9 +72,16 @@ def setting(key, value):
     P.set_setting(db, key, value, by="t"); db.commit()
 
 
-def claim():
+def claim(report=True):
     got = P.claim_upload_batch(db, node="n"); db.commit()
-    return len(got.get("items") or [])
+    items = got.get("items") or []
+    # Like the real node: it lists the batch and reports each one before it
+    # asks again. Since v321 a row it still holds as "uploading" at its next
+    # ask is a leftover and goes back in the queue.
+    for i in (items if report else []):
+        P.report_uploaded(db, tracking_id=i["tracking_id"], node="n")
+    db.commit()
+    return len(items)
 
 
 # ── THE RULE AT FIXED TIMES (Nairobi = UTC+3) ─────────────────────────────
@@ -126,13 +133,13 @@ ok(claim() == 2, "yesterday's window does not count: today's opens on the next a
 
 # ── A FAILURE WAITS AN HOUR BEFORE ITS RETRY ──────────────────────────────
 f = poster("pending"); db.commit()
-ok(claim() == 1, "a new upload goes out")
+ok(claim(report=False) == 1, "a new upload goes out")
 P.report_upload_failure(db, tracking_id=f.id, node="n", error="form timed out"); db.commit()
 db.refresh(f)
 ok(f.status == "failed" and f.failed_at is not None, "the failure time is recorded")
 ok(claim() == 0, "ten seconds later it is NOT retried")
 f.failed_at = datetime.utcnow() - timedelta(minutes=61); db.commit()
-ok(claim() == 1, "61 minutes later it is retried")
+ok(claim(report=False) == 1, "61 minutes later it is retried")
 P.report_upload_failure(db, tracking_id=f.id, node="n", error="again"); db.commit()
 setting("upload_run_enabled", False)
 ok(claim() == 1, "with the daily run off, a failure is retried straight away, as before")

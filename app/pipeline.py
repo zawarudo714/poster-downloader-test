@@ -3028,6 +3028,84 @@ def release_claims_for_node(db: Session, node_name: str) -> dict[str, int]:
     return {"posters": len(posters), "uploads": len(rows)}
 
 
+def live_claim_nodes(db: Session, cutoff: datetime) -> set[str]:
+    """
+    The nodes that finished something since `cutoff`: an upload stamped
+    `uploaded_at`, or a picture it painted (`ProcessedImage.created_at`).
+    Why both signals, and why liveness rather than claim age: see the long
+    comment in `reap_stale_claims`. ONE definition, shared by the reaper and
+    by every screen that calls a claim "stale", so a screen can never call
+    work abandoned that the reaper (rightly) leaves alone. MEASURED
+    2026-12-08: the "Claimed but not finished" list showed a whole upload
+    batch as stale while the node was listing a quote every ~3½ minutes,
+    and the owner released 26 working rows from it.
+    """
+    return {
+        name for (name,) in
+        db.query(UploadTracking.claimed_by)
+          .filter(UploadTracking.claimed_by.isnot(None),
+                  UploadTracking.uploaded_at.isnot(None),
+                  UploadTracking.uploaded_at >= cutoff)
+          .distinct().all()
+        if name
+    } | {
+        name for (name,) in
+        db.query(ProcessedImage.processed_by)
+          .filter(ProcessedImage.processed_by.isnot(None),
+                  ProcessedImage.created_at >= cutoff)
+          .distinct().all()
+        if name
+    }
+
+
+def claim_is_stale(claimed_at: Optional[datetime], claimed_by: Optional[str],
+                   cutoff: datetime, live: set[str]) -> bool:
+    """A claim older than the timeout whose node has gone quiet: the exact
+    test `reap_stale_claims` applies before it frees a row."""
+    return bool(claimed_at and claimed_at < cutoff and claimed_by not in live)
+
+
+def release_node_leftovers(db: Session, node: str) -> int:
+    """
+    Put back in the queue the uploads this node still holds as "uploading"
+    when it asks for a NEW batch.
+
+    Safe because of two facts about the node (worker_service), both RULE
+    while that code stays the same: it runs one upload batch at a time
+    (`agent.run_upload_stage` is a plain loop, no threads), and `run_batch`
+    sends every unsent receipt BEFORE it claims and refuses to claim while
+    any is left. So at claim time everything the node listed is reported,
+    and a row still "uploading" under its name is one its last run never
+    reached.
+
+    Why it is needed: a run that stops early (3 failures in a row, a
+    sign-out) leaves the rest of its batch "uploading". The node stays
+    alive, so `reap_stale_claims` rightly never frees them, and they sat
+    until somebody pressed RELEASE (MEASURED 2026-12-08, quotes: 26 rows).
+    Attempts are untouched, like every other release.
+    """
+    rows = (db.query(UploadTracking)
+              .filter(UploadTracking.status == "uploading",
+                      UploadTracking.claimed_by == node).all())
+    for row in rows:
+        row.status = "pending"
+        row.claimed_at = None
+        row.claimed_by = None
+        poster = db.query(SavedPoster).filter_by(id=row.saved_poster_id).first()
+        if poster is not None and poster.pipeline_status == "uploading":
+            poster.pipeline_status = "processed"
+            title = db.query(MasterTitle).filter_by(id=poster.master_title_id).first()
+            if title:
+                recompute_title_status(db, title)
+    if rows:
+        from .audit import log as log_activity
+        log_activity(db, user=None, action="upload_leftovers_returned",
+                     target_type="pipeline",
+                     details={"node": node, "uploads": len(rows),
+                              "tracking_ids": [r.id for r in rows]})
+    return len(rows)
+
+
 def reap_stale_claims(db: Session) -> dict[str, int]:
     """
     Release work claimed by a node that never reported back (crash, reboot,
@@ -3066,22 +3144,7 @@ def reap_stale_claims(db: Session) -> dict[str, int]:
     # protect it, and its remaining posters were released mid-stride. The
     # same half-fix shape as the jobs reaper before it: reviewed 2026-08-27,
     # one day after shipping, by asking what evidence each work type leaves.
-    live_nodes = {
-        name for (name,) in
-        db.query(UploadTracking.claimed_by)
-          .filter(UploadTracking.claimed_by.isnot(None),
-                  UploadTracking.uploaded_at.isnot(None),
-                  UploadTracking.uploaded_at >= cutoff)
-          .distinct().all()
-        if name
-    } | {
-        name for (name,) in
-        db.query(ProcessedImage.processed_by)
-          .filter(ProcessedImage.processed_by.isnot(None),
-                  ProcessedImage.created_at >= cutoff)
-          .distinct().all()
-        if name
-    }
+    live_nodes = live_claim_nodes(db, cutoff)
 
     posters = [
         p for p in db.query(SavedPoster)
@@ -4190,6 +4253,9 @@ def claim_upload_batch(
     holds no local config of its own.
     """
     reap_stale_claims(db)
+    # Before anything else, and whether or not a batch is handed out: the
+    # node is asking, so its last run is over (see release_node_leftovers).
+    release_node_leftovers(db, node)
 
     accounts_q = db.query(UploadAccount).filter(UploadAccount.is_enabled == 1)
     if account_id:
@@ -5257,6 +5323,9 @@ def attention_count(db: Session, project: Project) -> int:
     now = datetime.utcnow()
     stale_cutoff = now - timedelta(
         minutes=int(get_setting(db, "claim_timeout_min", project=project) or 30))
+    # The same rule as the list it counts: not a node still at work
+    # (live_claim_nodes). Claim age alone counted a healthy batch.
+    live = live_claim_nodes(db, stale_cutoff)
 
     def posters(*conds):
         return (db.query(func.count(SavedPoster.id))
@@ -5269,7 +5338,9 @@ def attention_count(db: Session, project: Project) -> int:
     # moves, which is the stoppage a failure count misses.
     stalled_painting = posters(SavedPoster.pipeline_status == "processing",
                                SavedPoster.claimed_at.isnot(None),
-                               SavedPoster.claimed_at < stale_cutoff)
+                               SavedPoster.claimed_at < stale_cutoff,
+                               or_(SavedPoster.claimed_by.is_(None),
+                                   SavedPoster.claimed_by.notin_(live or [""])))
     failed_upload = (db.query(func.count(UploadTracking.id))
                        .filter(UploadTracking.status == "failed",
                                UploadTracking.project_id == project.id)
@@ -5278,6 +5349,8 @@ def attention_count(db: Session, project: Project) -> int:
                         .filter(UploadTracking.status == "uploading",
                                 UploadTracking.claimed_at.isnot(None),
                                 UploadTracking.claimed_at < stale_cutoff,
+                                or_(UploadTracking.claimed_by.is_(None),
+                                    UploadTracking.claimed_by.notin_(live or [""])),
                                 UploadTracking.project_id == project.id)
                         .scalar() or 0)
     step2_gave_up = (db.query(func.count(ProcessedImage.id))

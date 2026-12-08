@@ -234,6 +234,18 @@ def logged_out(page_source: str) -> bool:
     return any(sign in text for sign in LOGGED_OUT_SIGNS)
 
 
+# A page served to a visitor who is not signed in: FineArtAmerica's header
+# then carries its "Sign In" link to /loginchoosetype.php (MEASURED
+# 2026-12-08 from the saved page of failed upload 741). A signed-in page has
+# no such link.
+SIGNED_OUT_LINK = 'href="/loginchoosetype.php"'
+MAX_RESIGNINS = 2
+
+
+def signed_out_page(page_source: str) -> bool:
+    return SIGNED_OUT_LINK in (page_source or "")
+
+
 class UploadError(RuntimeError):
     """
     An upload failure.
@@ -301,6 +313,9 @@ class MarketplaceUploader:
         self.client = client
         self.log = log
         self.job_id = job_id
+        # Sign-ins redone mid-run after the marketplace dropped the session
+        # (see _upload_link). Capped so a session that keeps dropping stops.
+        self.resignins = 0
 
         # ── The profile folder, worked out ONCE ─────────────────────────
         #
@@ -896,6 +911,49 @@ class MarketplaceUploader:
             self.capture_evidence("login_error")
             raise UploadError(f"Login failed while {step}: {e}", pause_minutes=30)
 
+    def _upload_link(self):
+        """
+        The profile page's Upload Image link, signing in again ONCE if the
+        marketplace dropped the session mid-run.
+
+        MEASURED 2026-12-08 (Inner Eye Press, 12:43 UTC): FineArtAmerica
+        ended the node's session with no message; the profile page came back
+        in its public, signed-out form ("Sign In" in the header), so the
+        link was missing and two good posters failed one after another
+        before the run stopped. A fresh run signed in and uploaded 25 more.
+        Signing in again here keeps those posters, and their tries.
+
+        The "logged out due to activity" page (Error Code 2404) is NOT this:
+        that one stops the run and pauses the account, as before.
+        """
+        def open_profile() -> None:
+            profile_url = self.account.get("profile_url")
+            if profile_url:
+                self.driver.get(profile_url)
+                time.sleep(self.t("page_load_wait", 2))
+
+        open_profile()
+        try:
+            return self.find("upload_button")
+        except UploadError:
+            page = self.driver.page_source or ""
+            if logged_out(page):
+                raise UploadError(
+                    "FineArtAmerica logged the account out (Error Code 2404), "
+                    "usually after too many uploads. Stopping this run.",
+                    pause_minutes=LOGGED_OUT_PAUSE_MINUTES, fatal=True,
+                    pause_reason="FineArtAmerica logged the account out "
+                                 "(Error Code 2404)")
+            if not signed_out_page(page) or self.resignins >= MAX_RESIGNINS:
+                raise
+        self.resignins += 1
+        self.emit("  ! the marketplace signed this account out — signing in "
+                  f"again ({self.resignins} of {MAX_RESIGNINS} this run)",
+                  level="warn")
+        self.login()
+        open_profile()
+        return self.find("upload_button")
+
     # ── Single image ───────────────────────────────────────────────────────
 
     def upload_one(self, item: dict, image_path: Path, *,
@@ -967,12 +1025,7 @@ class MarketplaceUploader:
             # it also removes a click, and a click that silently fails to
             # navigate is precisely what stranded earlier runs on the profile
             # page with no error.
-            profile_url = self.account.get("profile_url")
-            if profile_url:
-                self.driver.get(profile_url)
-                time.sleep(self.t("page_load_wait", 2))
-
-            link = self.find("upload_button")
+            link = self._upload_link()
             href = (link.get_attribute("href") or "").strip()
 
             if href and not href.lower().startswith("javascript:"):

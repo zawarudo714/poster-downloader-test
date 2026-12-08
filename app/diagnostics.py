@@ -499,12 +499,20 @@ def check_stale_claims(db: Session, scope: Scope) -> CheckResult:
     dispatcher reaps these on its own schedule; this surfaces the ones that
     have been sitting long enough to mean the node is gone, not busy.
     """
+    from .pipeline import get_setting, live_claim_nodes
     cutoff = datetime.utcnow() - timedelta(hours=2)
+    # Not a node that is still finishing work (pipeline.live_claim_nodes,
+    # the reaper's own rule): a batch of 40 quotes takes ~2h20m, so claim
+    # age alone flagged a healthy run (MEASURED 2026-12-08).
+    live = live_claim_nodes(db, datetime.utcnow() - timedelta(
+        minutes=int(get_setting(db, "claim_timeout_min"))))
     q = (
         db.query(SavedPoster)
           .filter(SavedPoster.pipeline_status.in_(("processing", "uploading")),
                   SavedPoster.claimed_at.isnot(None),
                   SavedPoster.claimed_at < cutoff,
+                  or_(SavedPoster.claimed_by.is_(None),
+                      SavedPoster.claimed_by.notin_(live or [""])),
                   scope.posters)
     )
     total = q.count()

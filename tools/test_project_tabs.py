@@ -148,6 +148,20 @@ ok(r.status_code == 303 and r.headers["location"] == "/admin/home",
    "entering a project is NOT tagged with the page it was clicked from")
 ok(c.get("/admin/pipeline/greenlight").status_code == 200, "travel keeps its Greenlight")
 
+# Top-bar project buttons (owner 2026-12-08): every admin screen, one per
+# project, the one you are in marked; the link is the exempt project switch.
+import re as _re
+def topbar(html):
+    return html.split('<nav class="topnav"', 1)[0]
+for where, html, here in (("master", c.get("/admin").text, None),
+                          ("travel", c.get("/admin/home").text, "travel"),
+                          ("quotes", c.get("/admin/home", params={"project": "quotes"}).text, "quotes")):
+    head = topbar(html)
+    ok('href="/admin/project/travel"' in head and 'href="/admin/project/quotes"' in head,
+       f"{where}: the top bar has a button for each project")
+    marked = _re.findall(r'href="/admin/project/(\w+)" class="tp-proj is-here"', head)
+    ok(marked == ([here] if here else []), f"{where}: marked as current: {marked}")
+
 # ── 3 · NOTHING LEADS FROM QUOTES INTO TRAVEL'S MACHINERY ────────────────
 hq = c.get("/admin/home", params={"project": "quotes"}).text
 ht = c.get("/admin/home").text

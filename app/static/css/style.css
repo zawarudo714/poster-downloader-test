@@ -6621,3 +6621,23 @@ img.is-zoomed.is-1x { cursor: zoom-in; }
 .lb-rename-box[hidden] { display: none; }
 .lb-rename-box input { min-width: 320px; font-size: 15px; font-weight: 600; }
 @media (max-width: 600px) { .lb-rename-box input { min-width: 0; width: 100%; } }
+
+/* Project buttons in the top bar, next to the title (owner 2026-12-08):
+   one click into a project from any admin screen. Tag colours match the
+   sidebar status panel (.pp-tag). The one you are in is filled. */
+.topbar-projects { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.tp-proj {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 9px 3px 4px; border-radius: 4px;
+  border: 1px solid rgb(var(--ptint) / 0.35);
+  color: var(--subtext); font-size: 12px; text-decoration: none; white-space: nowrap;
+}
+.tp-proj:hover { color: var(--text); border-color: rgb(var(--ptint) / 0.8); background: rgb(var(--ptint) / 0.08); }
+.tp-proj.is-here { color: var(--text); background: rgb(var(--ptint) / 0.16); border-color: rgb(var(--ptint)); }
+.tp-tag {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 20px; height: 16px; padding: 0 3px; border-radius: 3px;
+  font-size: 9px; font-weight: 700; letter-spacing: 0.04em;
+  color: rgb(var(--ptint)); background: rgb(var(--ptint) / 0.16);
+}
+@media (max-width: 1100px) { .tp-name { display: none; } .tp-proj { padding-right: 4px; } }

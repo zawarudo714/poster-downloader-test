@@ -78,6 +78,22 @@
           <span class="brand-short" aria-hidden="true">POD</span>
         {% endif %}
       </a>
+      {# One click into each project from any admin screen (owner 2026-12-08:
+         "a small click button so i can insta go there"). Same tag and colour
+         as the status panel in the sidebar: tints by list index, as pulse.js. #}
+      {% if user is defined and user and user.role == 'admin' and pctx.get('user_projects') and pctx.get('user_projects') | length > 1 %}
+        {% set _tints = ['64 196 214','208 128 236','120 150 250','232 140 180','150 200 120'] %}
+        <span class="topbar-projects" aria-label="Go to a project">
+          {% for p in pctx.get('user_projects') %}
+            {% set _here = scope == 'project' and proj and p.id == proj.id %}
+            <a href="/admin/project/{{ p.slug }}" class="tp-proj{% if _here %} is-here{% endif %}"
+               style="--ptint: {{ _tints[loop.index0 % 5] }}" title="Go to {{ p.name }}"
+               {% if _here %}aria-current="page"{% endif %}>
+              <span class="tp-tag">{{ (p.name or p.slug)[:2] | upper }}</span><span class="tp-name">{{ p.name }}</span>
+            </a>
+          {% endfor %}
+        </span>
+      {% endif %}
       <nav class="topnav" id="topnav">
         {% if user is defined and user %}
           {% if user.role == 'admin' and scope == 'project' and proj %}

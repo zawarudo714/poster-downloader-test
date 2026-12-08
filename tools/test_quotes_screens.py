@@ -303,7 +303,7 @@ for path in ("/admin/browse", "/admin/revisions", "/admin/skipped", "/admin/stat
 ok(c.get("/admin/skipped").status_code == 200, "travel keeps Skipped")
 
 # ── 5 · All Projects card and "Working on" ───────────────────────────────
-dash = c.get("/admin").text
+dash = c.get("/admin").text.split("<main", 1)[-1]     # the card, not the top-bar button
 card = dash[dash.index('href="/admin/project/quotes"'):]
 card = card[:card.index("</a>")]
 badge = c.get("/admin/api/pulse", headers=Q).json()["badges"]["review"]

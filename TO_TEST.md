@@ -1554,6 +1554,12 @@ delete it there by hand.
   "Quotes per review batch" (also on Approve Artwork's start screen).
 - Title List (Quote Posters): "200 of 9,752 rendered", no day count.
 
+## 130. PER-PROJECT UPLOAD RUN, PER-ACCOUNT DATES AND CHECKS — v318, v319
+
+- Settings (Quote Posters) → Upload: run starts 10:00, stays open 12 hours, "Fixed hours" ticked. Travel: 03:00, 6, not ticked.
+- Earnings → MY SALES START ON: one date per account (Inner Eye Press 2026-12-08, Illusination 2026-09-01).
+- Listing Check: pick "Inner Eye Press" (or All accounts) next to CHECK; the result line starts with the account's name.
+
 ## NOT ON THIS LIST, ON PURPOSE
 
 **Re-importing the catalogue.** No longer needed at all — corrected

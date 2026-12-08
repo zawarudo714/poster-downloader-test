@@ -725,6 +725,13 @@ DEFAULTS: dict[str, Any] = {
     "upload_run_at":           "03:00",
     "upload_run_window_hours": 6,
     "upload_retry_after_min":  60,
+    # PER PROJECT since 2026-12-08 (owner): travel runs at 03:00, quotes at
+    # 10:00, so the one upload machine never mixes the two. `upload_run_at`
+    # and `upload_run_window_hours` left SITE_WIDE for that. FIXED = the
+    # window is exactly start..start+hours: anything approved inside it goes
+    # at once, nothing after it, and a late start does not move the end
+    # (quotes: 10:00-22:00). Off = travel's catch-up rule above.
+    "upload_run_fixed":        False,
 
     # WHERE OUR OWN TRADING STARTS on the marketplace, as YYYY-MM-DD.
     #
@@ -1035,7 +1042,7 @@ SITE_WIDE = frozenset({
     "poll_interval_s", "schedule_mode", "daily_start_hour",
     "poll_interval_idle_s", "poll_idle_after_min", "node_log_retention_days",
     "upload_gap_enabled", "upload_gap_hours", "upload_pause_after_failures",
-    "upload_run_enabled", "upload_run_at", "upload_run_window_hours",
+    "upload_run_enabled",
     "upload_retry_after_min",
     "failure_evidence_keep",
     "earnings_daily_run_started_at", "earnings_last_run_at",
@@ -3617,11 +3624,17 @@ def upload_run_state(db: Session, account: UploadAccount, *,
            "opened_at": None, "closes_at": None, "next_at": None}
     if not get_setting(db, "upload_run_enabled"):
         return out
-    at = _parse_hhmm(get_setting(db, "upload_run_at"))
+    # The account's project decides the time (per project since 2026-12-08).
+    # An account carrying several projects has no single answer: it keeps
+    # the general value, as every account did before.
+    pids = project_ids_for_account(db, account.id) if account.id is not None else []
+    proj = db.get(Project, pids[0]) if len(pids) == 1 else None
+    at = _parse_hhmm(get_setting(db, "upload_run_at", project=proj))
     try:
-        hours = float(get_setting(db, "upload_run_window_hours") or 0)
+        hours = float(get_setting(db, "upload_run_window_hours", project=proj) or 0)
     except (TypeError, ValueError):
         hours = 0.0
+    fixed = bool(get_setting(db, "upload_run_fixed", project=proj))
     # A zero or a typo must mean the harmless thing (uploads carry on), not
     # "never upload again" — the `daily_limit` lesson.
     if not at or hours <= 0:
@@ -3636,6 +3649,14 @@ def upload_run_state(db: Session, account: UploadAccount, *,
     out.update(on=True, at=f"{at[0]:02d}:{at[1]:02d}",
                next_at=period_start + timedelta(days=1))
     opened = account.run_opened_at
+    if fixed:
+        # Exactly start..start+hours, whenever the node first asks. opens_now
+        # only records the opening for the screens; it never extends the end.
+        closes = period_start + timedelta(hours=hours)
+        is_open = now < closes
+        out.update(opened_at=period_start, closes_at=closes, open=is_open,
+                   opens_now=is_open and (opened is None or opened < period_start))
+        return out
     if opened is None or opened < period_start:
         out.update(open=True, opens_now=True)
         return out

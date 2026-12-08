@@ -153,7 +153,7 @@ def fake_uploader(outcomes):
         def emit(self, *a, **k): pass
         def capture_evidence(self, label): return None
 
-        def upload_one(self, item, image_path):
+        def upload_one(self, item, image_path, **_kw):   # node 1.36.0 passes before_submit=
             what = outcomes[item["tracking_id"] - 1]
             if what == "out":
                 self.driver.page_source = LOGGED_OUT_PAGE

@@ -144,7 +144,7 @@ ok(client.claims == 1, "then the run claims as normal")
 # The item loop: the receipt is sent in the try's ELSE, never inside the
 # try whose catch-all reports a failure.
 run_src = inspect.getsource(U.UploadStage.run_batch)
-body = run_src.split("uploader.upload_one(item, image_path)", 1)[1]
+body = run_src.split("uploader.upload_one(item, image_path", 1)[1]
 before_else = body.split("\n                else:", 1)[0]
 ok("report_uploaded" not in before_else and "_send_receipt" not in before_else,
    "the receipt is not sent inside the upload's try")

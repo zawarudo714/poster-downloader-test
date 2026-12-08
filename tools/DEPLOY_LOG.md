@@ -15,6 +15,7 @@ cost far more to read, answer a different question, and on a mounted working
 copy `git status` cannot refresh its index — it reports stale answers with
 no warning.
 
+- **2026-12-08 12:20** · `[178.105.34.144]` · `3a752257` · v317 · v317: Storage panel for quotes says it is the same Storage Box (green, not red); TEST WRITE writes into the project's own folder
 - **2026-12-08 12:15** · `[178.105.34.144]` · `291bd103` · v316 · v316: Quote Posters shows no travel mechanisms (Needs Attention cards, USE MY OWN PICTURE, worker pages, bulk statuses, editor); 39 travel-only actions refuse for quotes; All Projects quotes card shows quote stages; 'Working on' shows titles
 - **2026-12-08 11:41** · `[178.105.34.144]` · `387909df` · v315 · v315: quotes fully separate from travel (own Pipeline page, per-tab project, no Stats/Peek/Usage), sidebar live-status panel, charts no longer replay on refresh, Storage Box shows inherited sign-in, review batch size box, engine package changes (retitles, v3 descriptions, brand paragraph, take-downs), colour alternation, render pause fix, node 1.37.0 sizing fix
 - **2026-12-08 00:13** · `[178.105.34.144]` · `5bd232ac` · v314 · v314: web image leaves out server test folders (render_test was baked in at v313: 370 MB -> 2.36 GB)
@@ -44,4 +45,3 @@ no warning.
 - **2026-11-01 14:07** · `[178.105.34.144]` · `dc25adc6` · v291 · A review batch keeps its designs until it is saved: repaints wait for the next batch (CONTINUE THIS BATCH)
 - **2026-11-01 12:20** · `[178.105.34.144]` · `3e8e7c6e` · v290 · USE MY OWN PICTURE on a title still live (row moves, new picture goes up on RE-UPLOAD); NEXT NOT MARKED (*) on Approve Artwork
 - **2026-11-01 10:10** · `[178.105.34.144]` · `98d788d3` · v289 · RE-UPLOAD for the deleted 417, USE MY OWN PICTURE on Approve Artwork, swap removed (node 1.34.0 to copy)
-- **2026-10-30 09:16** · `[178.105.34.144]` · `6a155322` · v288 · SKY GRADIENT tick on REDO STEP 2: one picture, one redo, sent the sky gradient prompt (new Settings box)

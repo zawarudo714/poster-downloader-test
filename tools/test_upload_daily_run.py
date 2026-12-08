@@ -174,6 +174,38 @@ setting("upload_run_enabled", False)
 ok(node_quota()["remaining"] > 0, "daily run switched off: room is room, as before")
 setting("upload_run_enabled", True)
 
+# ── EACH PROJECT ITS OWN RUN (owner, 2026-12-08) ──────────────────────────
+# Travel 03:00 for 6 hours with the late-start catch-up; quotes 10:00-22:00
+# FIXED: anything approved inside goes at once, nothing after 22:00.
+qproj = db.query(M.Project).filter_by(slug="quotes").first()
+if qproj is None:
+    qproj = M.Project(slug="quotes", name="Quote Posters", target_site="fineartamerica")
+    db.add(qproj); db.flush()
+qacc = M.UploadAccount(name="q", email="q@x", password_enc="x", project_id=qproj.id,
+                       artist_name="artist-q", daily_limit=100)
+db.add(qacc); db.flush()
+db.add(M.AccountProject(account_id=qacc.id, project_id=qproj.id)); db.commit()
+setting("upload_run_at", "03:00")
+for k, v in (("upload_run_at", "10:00"), ("upload_run_window_hours", 12), ("upload_run_fixed", True)):
+    P.set_setting(db, k, v, project=qproj, by="t")
+db.commit()
+ok(P.get_setting(db, "upload_run_at", project=proj) == "03:00"
+   and P.get_setting(db, "upload_run_at", project=qproj) == "10:00",
+   "the start time is per project: travel 03:00, quotes 10:00")
+acc.run_opened_at = datetime(2026, 12, 9, 0, 0); qacc.run_opened_at = None; db.commit()   # travel opened 03:00
+t_, q_ = P.upload_run_state(db, acc, now=datetime(2026, 12, 9, 5, 0)), P.upload_run_state(db, qacc, now=datetime(2026, 12, 9, 5, 0))
+ok(t_["open"] and not q_["open"], f"08:00: travel's run is open, quotes' is not ({q_})")
+q_ = P.upload_run_state(db, qacc, now=datetime(2026, 12, 9, 11, 0))                      # 14:00, first ask
+ok(q_["open"] and q_["closes_at"] == datetime(2026, 12, 9, 19, 0),
+   f"14:00, quotes' first ask of the day: open at once, still closing at 22:00, not 02:00 ({q_['closes_at']})")
+qacc.run_opened_at = datetime(2026, 12, 9, 11, 0); db.commit()
+ok(P.upload_run_state(db, qacc, now=datetime(2026, 12, 9, 18, 59))["open"], "21:59: still open")
+ok(not P.upload_run_state(db, qacc, now=datetime(2026, 12, 9, 19, 0))["open"], "22:00: closed")
+ok(not P.upload_run_state(db, qacc, now=datetime(2026, 12, 10, 6, 59))["open"], "09:59 next day: closed")
+ok(P.upload_run_state(db, qacc, now=datetime(2026, 12, 10, 7, 0))["open"], "10:00 next day: open")
+ok(not P.upload_run_state(db, acc, now=datetime(2026, 12, 9, 11, 0))["open"],
+   "travel at 14:00 (opened 03:00): closed, its catch-up rule unchanged")
+
 # ── THE SCREEN ────────────────────────────────────────────────────────────
 from app.routes import pipeline_admin as PA
 shown = PA._run_for_screen(P.upload_run_state(db, acc))

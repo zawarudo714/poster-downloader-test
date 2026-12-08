@@ -49,10 +49,9 @@ QUOTES_DIR = Path(os.environ.get("QUOTES_DIR") or (BACKUPS_DIR.parent / "quotes"
 PROJECT_SLUG = "quotes"
 COLOURS = (("W", "white"), ("B", "black"))
 FULL_KINDS = ("{c}.jpg", "{c}-text.png")
-# A quote re-rendered this many times without being approved parks itself
-# instead of asking again (owner, DECISIONS.md "Review": "about 3").
-# Version 1 is the first render, so version 1 + 3 is the last one asked for.
-MAX_RERENDERS = 3
+# 'parked': a quote set aside after 3 re-renders. The limit was removed on
+# 2026-12-08 (owner); none were parked then. The status is still read so an
+# old row would show, not vanish.
 PARKED = "parked"
 # One tick stops STARTING new quotes after this long, so the backups and the
 # other jobs of the scheduler loop are never kept waiting by a big backlog.
@@ -651,10 +650,11 @@ def request_rerender(db: Session, processed: ProcessedImage, *, by: str,
     RE-RENDER on the approve page: both colours get a new look from the
     engine (`newlook`). Writes requests/<poster id>.newlook for the renderer
     and takes both pictures out of the queue ('rerun', not current) until
-    the new version is imported. A quote already re-rendered MAX_RERENDERS
-    times without approval parks itself instead (both 'parked').
-    Returns 'requested' or 'parked'. Raises OSError if the request file
-    cannot be written, before anything is changed.
+    the new version is imported. There is no limit on how often: the owner
+    re-renders until he likes it (2026-12-08, quote_engine/DECISIONS.md:
+    the 3-re-render park rule was "not ideal with scenarios like this").
+    Returns 'requested'. Raises OSError if the request file cannot be
+    written, before anything is changed.
     """
     base = base or QUOTES_DIR
     poster = db.query(SavedPoster).filter_by(id=processed.saved_poster_id).first()
@@ -662,13 +662,7 @@ def request_rerender(db: Session, processed: ProcessedImage, *, by: str,
     other = partner_current(db, poster) if poster else None
     if other is not None:
         pics.append(other)
-    version = max(int(p.attempt or 1) for p in pics)
     now = datetime.utcnow()
-    if version >= 1 + MAX_RERENDERS:
-        for p in pics:
-            p.review_status = PARKED
-            p.reviewed_at, p.reviewed_by = now, by
-        return "parked"
     pid = poster_id_of(poster) if poster else ""
     if not pid:
         raise OSError("this poster has no engine id, so it cannot be re-rendered")
@@ -697,5 +691,5 @@ def page_counts(db: Session, proj: Project) -> dict:
                                               .filter(ProcessedImage.is_current == 1)))
     return {"parked": count(ProcessedImage.review_status == PARKED,
                             ProcessedImage.is_current == 1),
-            "rerendering": rerendering, "max_rerenders": MAX_RERENDERS,
+            "rerendering": rerendering,
             "storage_problem": storage_problem(db, proj)}

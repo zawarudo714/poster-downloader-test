@@ -1969,7 +1969,7 @@
     if (r.needs_look) parts.push(`${Number(r.needs_look)} set aside by the engine (never shown)`);
     if (r.failed) parts.push(`${Number(r.failed)} failed in the engine`);
     parts.push(`${Number(q.rerendering) || 0} quote(s) being re-rendered`);
-    parts.push(`${Number(q.parked) || 0} parked after ${Number(q.max_rerenders) || 3} re-renders`);
+    if (Number(q.parked)) parts.push(`${Number(q.parked)} set aside (old re-render limit)`);
     box.innerHTML = parts.join(' · ')
       + (q.storage_problem ? `<div class="error">${esc(q.storage_problem)}</div>` : '')
       + (r.state === 'error' && r.last_error
@@ -2697,7 +2697,6 @@
         status.textContent =
           `saved — ${d.approved} ${PD.nouns} released (both colours of each kept quote), `
           + `${d.rerun} quote(s) sent back for a new look, ${d.unusable} ${PD.nouns} dropped`
-          + (d.parked ? ` · ${d.parked} quote(s) PARKED: re-rendered 3 times already` : '')
           + (d.withdrawn ? ` · ${d.withdrawn} skipped (gone meanwhile)` : '')
           + (d.other_project ? ` · ${d.other_project} skipped: another project` : '');
       } else

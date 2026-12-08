@@ -259,15 +259,17 @@ cur = (db.query(M.ProcessedImage).join(M.SavedPoster)
 ok(len(cur) == 2 and all(p.review_status == "pending" and p.attempt == 2 for p in cur),
    "both posters back to pending as version 2")
 
-# parking: quote 4 already at version 4
+# no re-render limit (owner 2026-12-08): quote 4 already at version 4 still
+# asks the renderer for a new look, and nothing parks
 t4 = db.query(M.MasterTitle).filter_by(project_id=proj.id, external_id=4).one()
 for p in (db.query(M.ProcessedImage).join(M.SavedPoster)
             .filter(M.SavedPoster.master_title_id == t4.id)):
     p.attempt = 4
 db.commit()
 out = decide({"processed_id": shown(4, "W"), "action": "rerun"})
-ok(out["parked"] == 1 and not (QD / "requests" / f"{TITLES[4][0]}.newlook").exists(),
-   "a quote re-rendered 3 times parks instead of asking again")
+ok(out["parked"] == 0 and out["rerun"] == 1
+   and (QD / "requests" / f"{TITLES[4][0]}.newlook").exists(),
+   "a quote re-rendered 3 times still gets a new look (no limit)")
 
 # ── UPLOAD ──────────────────────────────────────────────────────────────
 v2 = {p.saved_poster_id: p.id for p in cur}

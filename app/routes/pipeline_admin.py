@@ -4039,8 +4039,8 @@ def api_review_dates(
         # picture before anything is redone, and each new one to judge.
         "reedits": _reedit_door(db, project).count(),
         # QUOTE POSTERS (2026-12-07): what the renderer is doing, and the
-        # quotes waiting on it (re-rendering) or set aside (parked after
-        # three re-renders). Absent for every other project.
+        # quotes waiting on it (re-rendering) or set aside (parked by the
+        # old re-render limit, removed v325). Absent for every other project.
         **(_quotes_start_screen(db, project)
            if project.processor in P.PRERENDERED_PROCESSORS else {}),
         # How many painted images the REVIEW EVERYTHING WAITING button loads
@@ -5372,15 +5372,15 @@ def api_review_decide(
             counts["step2_off"] += 1
             continue
         if action == "rerun" and quotes_mode:
-            # A new look from the engine for BOTH colours, or parked after
-            # three; nothing is painted here (quote_engine/DECISIONS.md).
+            # A new look from the engine for BOTH colours, as often as he
+            # likes (no limit since v325); nothing is painted here.
             try:
-                done_as = Q.request_rerender(db, processed, by=admin.username)
+                Q.request_rerender(db, processed, by=admin.username)
             except OSError as e:
                 db.rollback()
                 raise HTTPException(500, f"Could not ask the renderer for a new "
                                          f"look of {processed.filename}: {e}")
-            counts["parked" if done_as == "parked" else "rerun"] += 1
+            counts["rerun"] += 1
             if title:
                 P.recompute_title_status(db, title)
             db.commit()

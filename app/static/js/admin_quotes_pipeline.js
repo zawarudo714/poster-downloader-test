@@ -66,7 +66,7 @@
     html += '<div><h4>ON THE SITE</h4><table class="data-table"><tbody>'
       + row('Quotes imported', n(s.imported), '/admin/master')
       + row('Quotes waiting for your review', n(s.waiting_review), '/admin/pipeline/review')
-      + row('Quotes set aside (re-rendered too often)', n(s.parked))
+      + (s.parked ? row('Quotes set aside (old re-render limit)', n(s.parked)) : '')
       + row('Quotes approved', n(s.approved))
       + '</tbody></table></div>';
 

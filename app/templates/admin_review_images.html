@@ -65,7 +65,7 @@
       <div class="review-cut-note" data-review-cutnote hidden></div>
       {% if quotes %}
       {# What the renderer says it is doing (runner_status.json), the quotes
-         it is re-rendering and the ones parked after three re-renders. #}
+         it is re-rendering (no re-render limit since v325). #}
       <div class="quotes-runner muted mono" data-quotes-runner>Renderer: loading…</div>
       {% endif %}
       {# One obvious way in. The common case is "clear everything waiting",
@@ -190,7 +190,7 @@
           <span class="mono">&larr; &rarr;</span> pages ·
           <span class="mono">F</span> flip colours ·
           middle-click a {{ noun }} to see it large (wheel zooms, drag moves, Esc closes).
-          A mark covers both colours of the quote. A quote re-rendered three times without being kept parks itself.
+          A mark covers both colours of the quote.
         </p>
         {# THE ZOOM BOX (owner, 2026-12-08): middle-click a poster and it
            opens large; the wheel zooms and a drag moves it through the

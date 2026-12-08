@@ -294,12 +294,14 @@ P.set_setting(db, "quotes_min_release", 3, project=proj, by="t"); db.commit()
 got = P.claim_upload_batch(db, node="n"); db.commit()
 names = [Path(i["storage_path"]).name for i in got["items"]]
 # Quote 4 is not approved, so upload_seq alone would put 3-white then 2-white side by side (the gap the owner
-# was told about, 2026-12-08); the claim re-picks so colours always take turns.
-ok(names == ["1-white.jpg", "2-black.jpg", "3-white.jpg", "3-black.jpg", "2-white.jpg", "1-black.jpg"],
-   f"claim order: upload_seq, colours always taking turns: {names}")
+# was told about, 2026-12-08); the claim re-picks so colours always take turns. And never one quote's two
+# colours side by side (owner, 2026-12-08): 3-white, 3-black was this test's own expected order until v324.
+ok(names == ["1-white.jpg", "2-black.jpg", "3-white.jpg", "1-black.jpg", "2-white.jpg", "3-black.jpg"],
+   f"claim order: upload_seq, colours taking turns, no quote's colours touching: {names}")
 ok(all(a.split("-")[1] != b.split("-")[1] for a, b in zip(names, names[1:])), "no two of one colour touch")
 from types import SimpleNamespace as _NS  # noqa: E402
-_fake = [(None, _NS(master_title_id=-1, variant=v), None, None) for v in ("W", "W", "W", "B", "B")]
+_fake = [(None, _NS(master_title_id=-1 - k, variant=v), None, None)
+         for k, v in enumerate(("W", "W", "W", "B", "B"))]
 _got = [r[1].variant for r in Q.alternate_colours(db, _fake, acct.id, proj)]
 ok(_got[:4] == ["W", "B", "W", "B"] or _got[:4] == ["B", "W", "B", "W"],
    f"with a run of one colour waiting, the other colour is picked between them: {_got}")

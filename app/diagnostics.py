@@ -2826,6 +2826,60 @@ def check_upload_gap_is_holding(db: Session, scope: Scope) -> CheckResult:
     )
 
 
+# The two colours of one quote first went up side by side on 2026-12-08
+# (Einstein, Lord of the Rings); the rule against it shipped that evening
+# (v324 server, node 1.39.0). Pairs before this are history, not a fault.
+PAIRS_APART_SINCE = datetime(2026, 12, 8, 17, 0)      # UTC
+
+
+def check_quote_pairs_apart(db: Session, scope: Scope) -> CheckResult:
+    """
+    No quote's White and Black poster went live one right after the other on
+    an account (owner, 2026-12-08: "they should never be side by side").
+
+    Read from what actually went live, in the order it did, per account: the
+    order the marketplace's page shows. Two layers keep the rule (the
+    server's batch order, quotes.alternate_colours, and the node's re-check
+    after a failure, uploader.pick_next); this is the watch on both, so a
+    way round them nobody thought of still shows up here.
+    """
+    rows, total = [], 0
+    for account in db.query(UploadAccount).all():
+        live = (db.query(UploadTracking.uploaded_at, SavedPoster)
+                  .join(SavedPoster, UploadTracking.saved_poster_id == SavedPoster.id)
+                  .filter(UploadTracking.account_id == account.id,
+                          UploadTracking.status == "uploaded",
+                          UploadTracking.uploaded_at.isnot(None))
+                  .order_by(UploadTracking.uploaded_at.asc(), UploadTracking.id.asc())
+                  .all())
+        for (_, a), (when, b) in zip(live, live[1:]):
+            if not (a.variant and b.variant and a.master_title_id == b.master_title_id):
+                continue
+            if when < PAIRS_APART_SINCE:
+                continue
+            if scope.project_id and _project_of(db, b) != scope.project_id:
+                continue
+            total += 1
+            if len(rows) < MAX_ROWS:
+                title = db.query(MasterTitle).filter_by(id=b.master_title_id).first()
+                rows.append(Finding(
+                    f"{account.name}: both colours of "
+                    f"{title.title if title else f'title {b.master_title_id}'} went up side by side",
+                    f"{'White' if a.variant == 'W' else 'Black'} then "
+                    f"{'White' if b.variant == 'W' else 'Black'}, the second at {when:%Y-%m-%d %H:%M} UTC",
+                    "/admin/pipeline", project=scope.label(_project_of(db, b))))
+    return _result(
+        "quote_pairs_apart",
+        f"{total} quote(s) went up with both colours side by side"
+        if total else "No quote's two colours went up side by side",
+        "A quote's White and Black posters should never sit next to each other "
+        "on the marketplace page. The upload order and the upload machine both "
+        "keep them apart; a row here means a way round both, and is a fault to "
+        "report.",
+        "warn", rows, total,
+    )
+
+
 def check_failure_evidence_is_pruned(db: Session, scope: Scope) -> CheckResult:
     """
     INVARIANT: the evidence folders never hold more than the cap.
@@ -4141,6 +4195,7 @@ CHECKS: list[Callable[[Session, "Scope"], CheckResult]] = [
     check_backgrounds_are_readable,
     check_chosen_colour_was_painted,
     check_upload_gap_is_holding,
+    check_quote_pairs_apart,
     check_failure_evidence_is_pruned,
     check_recalled_poster_still_painted,
     check_year_is_a_year_or_nothing,

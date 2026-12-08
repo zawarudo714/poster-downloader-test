@@ -246,6 +246,34 @@ def signed_out_page(page_source: str) -> bool:
     return SIGNED_OUT_LINK in (page_source or "")
 
 
+def pick_next(pending: list, last_ok: Optional[dict],
+              last_try: Optional[dict]) -> Optional[int]:
+    """
+    Which of the items still to upload goes next: its place in `pending`, or
+    None when every one left is the other colour of the quote that would sit
+    right before it on the account's page.
+
+    NEVER A QUOTE'S TWO COLOURS SIDE BY SIDE (owner, 2026-12-08). The server
+    already orders a batch that way (quotes.alternate_colours), but a FAILED
+    upload in the middle closes the gap: Einstein #B, (Nietzsche #W fails),
+    Einstein #W lands right after its partner. So before each upload the node
+    looks again, against the last poster that went live and the last one it
+    tried (a failure FineArtAmerica kept after all would sit there too).
+
+    The server's order is kept wherever it can be: the first item that is not
+    a partner AND is the other colour than the last live one, else the first
+    that is not a partner. An item with no variant (travel) is never held.
+    """
+    avoid = {it.get("master_id") for it in (last_ok, last_try)
+             if it and it.get("variant")}
+    allowed = [k for k, it in enumerate(pending)
+               if not (it.get("variant") and it.get("master_id") in avoid)]
+    if not allowed:
+        return None
+    colour = (last_ok or {}).get("variant")
+    return next((k for k in allowed if pending[k].get("variant") != colour), allowed[0])
+
+
 class UploadError(RuntimeError):
     """
     An upload failure.
@@ -1389,7 +1417,24 @@ class UploadStage:
                 return {"claimed": len(items), "uploaded": 0,
                         "failed": len(items), "account": account["name"]}
 
-            for index, item in enumerate(items, start=1):
+            # In the server's order, except that a quote's two colours never
+            # go up side by side, however the failures fall (pick_next).
+            pending = list(items)
+            last_ok = last_try = None
+            index = 0
+            while pending:
+                k = pick_next(pending, last_ok, last_try)
+                if k is None:
+                    # Left "uploading": the server puts them back in the
+                    # queue at this node's next ask (release_node_leftovers)
+                    # and orders them away from their partners there.
+                    uploader.emit(
+                        f"  ! {len(pending)} left for the next run: each would go up "
+                        "right next to its own quote's other colour", level="warn")
+                    break
+                item = pending.pop(k)
+                last_try = item
+                index += 1
                 progress = 10 + int(index / len(items) * 88)
                 uploader.emit(
                     f"[{index}/{len(items)}] {item['remote_title']}",
@@ -1446,6 +1491,7 @@ class UploadStage:
                     # FAILED, and the next run listed it a second time.
                     uploaded += 1
                     in_a_row = 0
+                    last_ok = item
                     if not self._send_receipt(item["tracking_id"]):
                         uploader.emit(
                             "The server is not taking upload receipts. Stopping "
@@ -1455,7 +1501,7 @@ class UploadStage:
 
                 # A human-ish gap between images. Cheap insurance against rate
                 # heuristics, and irrelevant to an unattended box.
-                if index < len(items) and gap > 0:
+                if pending and gap > 0:
                     time.sleep(gap)
 
         finally:

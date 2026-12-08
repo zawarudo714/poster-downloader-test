@@ -4488,6 +4488,9 @@ def claim_upload_batch(
                 "description":  render_description(db, title, project=project,
                                                    poster=poster),
                 "letter_index": tracking.letter_index,
+                # W / B for a quote poster, None for travel: the node keeps
+                # a quote's two colours apart (uploader.pick_next).
+                "variant":      poster.variant,
                 "attempt":      (tracking.attempts or 0) + 1,
             })
             recompute_title_status(db, title)

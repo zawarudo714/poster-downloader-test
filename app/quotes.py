@@ -363,31 +363,63 @@ def import_one(db: Session, proj: Project, line: dict, folder: Path) -> MasterTi
 #  UPLOAD ORDER: the colours always take turns
 # ═════════════════════════════════════════════════════════════════════════
 
+def last_on_account(db: Session, account_id: int) -> tuple:
+    """
+    What sits at the top of this account's FineArtAmerica page right now:
+    (variant, quote) of the last poster that went live, plus the quote of
+    the last FAILED upload when that came after it. A failure counts because
+    the marketplace sometimes keeps an upload the node saw fail, so its
+    partner must not follow it either. Account-wide, not per project: the
+    page shows every project's posters in one list.
+    """
+    from .models import UploadTracking
+    up = (db.query(SavedPoster.variant, SavedPoster.master_title_id, UploadTracking.uploaded_at)
+            .join(UploadTracking, UploadTracking.saved_poster_id == SavedPoster.id)
+            .filter(UploadTracking.account_id == account_id,
+                    UploadTracking.status == "uploaded",
+                    UploadTracking.uploaded_at.isnot(None))
+            .order_by(UploadTracking.uploaded_at.desc(), UploadTracking.id.desc())
+            .first())
+    avoid = set()
+    variant = None
+    if up:
+        variant = up[0]
+        if up[0]:
+            avoid.add(up[1])
+    fail = (db.query(SavedPoster.variant, SavedPoster.master_title_id)
+              .join(UploadTracking, UploadTracking.saved_poster_id == SavedPoster.id)
+              .filter(UploadTracking.account_id == account_id,
+                      UploadTracking.failed_at.isnot(None),
+                      UploadTracking.failed_at > (up[2] if up else datetime.min))
+              .order_by(UploadTracking.failed_at.desc(), UploadTracking.id.desc())
+              .first())
+    if fail and fail[0]:
+        avoid.add(fail[1])
+    return variant, avoid
+
+
 def alternate_colours(db: Session, rows: list, account_id: int, proj) -> list:
     """
     The claim's candidates (tracking, poster, title, picture), already in
-    upload_seq order, re-picked so no two posters of one colour go up one
-    after the other (DECISIONS.md "Upload"). upload_seq alone gives that only
-    while every quote of a run is there; a dropped, parked or re-rendering
-    quote left two of one colour touching at the gap (found 2026-12-07).
+    upload_seq order, re-picked for the order they go live in.
 
+      0. NEVER A QUOTE'S TWO COLOURS SIDE BY SIDE (owner, 2026-12-08: "they
+         should never be side by side, whatever upload failure"). A poster
+         is never picked right after its own partner: neither inside this
+         batch, nor after the account's last live poster, nor after its last
+         failed upload (`last_on_account`). When only partners are left, the
+         batch ENDS there and they wait for the next one. A hard rule.
       1. A poster whose partner colour is already up (or going up) comes
          first: "a run cut short sends the missing partner colours first".
-      2. Then each pick is the first candidate of the OTHER colour than the
-         one before it; the one before the first is the account's last
-         finished upload in this project. Only when no other colour is waiting does
-         the same colour follow.
+      2. Each pick is the first candidate of the OTHER colour than the one
+         before it (DECISIONS.md "Upload"); only when no other colour is
+         waiting does the same colour follow. A soft rule: it gives way to 0.
+
+    The node keeps rule 0 too, for the gaps a failed upload opens in the
+    middle of a batch (worker_service/uploader.pick_next).
     """
     from .models import UploadTracking
-    last = (db.query(SavedPoster.variant)
-              .join(UploadTracking, UploadTracking.saved_poster_id == SavedPoster.id)
-              .filter(UploadTracking.account_id == account_id,
-                      UploadTracking.project_id == proj.id,
-                      UploadTracking.status == "uploaded",       # one claim's rows share a claim time
-                      SavedPoster.variant.isnot(None))
-              .order_by(UploadTracking.uploaded_at.desc(), UploadTracking.id.desc())
-              .first())
-    prev = last[0] if last else None
+    prev, avoid = last_on_account(db, account_id)
     titles = {r[1].master_title_id for r in rows}
     half_up = {t for (t,) in db.query(SavedPoster.master_title_id)
                  .join(UploadTracking, UploadTracking.saved_poster_id == SavedPoster.id)
@@ -397,10 +429,15 @@ def alternate_colours(db: Session, rows: list, account_id: int, proj) -> list:
     pool = sorted(rows, key=lambda r: 0 if r[1].master_title_id in half_up else 1)   # stable: seq order kept
     out = []
     while pool:
-        i = next((k for k, r in enumerate(pool) if r[1].variant != prev), 0)
+        allowed = [k for k, r in enumerate(pool)
+                   if not (r[1].variant and r[1].master_title_id in avoid)]
+        if not allowed:
+            break                                   # only partners left: they wait
+        i = next((k for k in allowed if pool[k][1].variant != prev), allowed[0])
         pick = pool.pop(i)
         out.append(pick)
         prev = pick[1].variant
+        avoid = {pick[1].master_title_id} if pick[1].variant else set()
     return out
 
 

@@ -1578,10 +1578,14 @@
       + (s.root ? `, folder ${esc(s.root)}` : '')
       + `, password ${s.has_password ? 'saved' : '<strong>not saved</strong>'}`;
     if (s.source === 'inherited') {
-      note.innerHTML = `<p class="quota-note"><strong>Using ${esc(s.from)}'s Storage Box</strong>
-        (${where}). This project has no sign-in of its own, so every file goes
-        there, and TEST WRITE tests exactly that one.
-        <button type="button" class="btn btn-ghost btn-tiny" data-storage-own>SET ITS OWN</button></p>`;
+      // Not an alarm: one Storage Box serves every project (owner, 2026-12-08:
+      // the red note read as "not our box").
+      const folder = s.folder ? `<strong>${esc(s.folder)}</strong>` : 'the top folder';
+      note.innerHTML = `<p class="muted"><span class="pill pill-ok">CONNECTED</span>
+        Storage Box ${where}. It is the same Storage Box as ${esc(s.from)}, with the same
+        sign-in, so nothing needs setting here. This project's files go into ${folder}, and
+        TEST WRITE writes a test file into that folder.
+        <button type="button" class="btn btn-ghost btn-tiny" data-storage-own>USE A DIFFERENT BOX</button></p>`;
       show(false);
       note.querySelector('[data-storage-own]').addEventListener('click', () => show(true));
     } else if (!settings.quotes_mode) {

@@ -113,7 +113,8 @@ def sign_in_source(db: Session, project) -> dict:
     if not used["host"]:
         return {"source": "none"}
     out = {"host": used["host"], "port": used["port"], "user": used["user"],
-           "root": used["root"], "has_password": bool(used.get("password"))}
+           "root": used["root"], "has_password": bool(used.get("password")),
+           "folder": project_folder(db, project)}
     if own["host"]:
         return {"source": "own", **out}
     from .pipeline import DEFAULT_PROJECT_SLUG
@@ -341,9 +342,34 @@ def check(db: Session, project) -> tuple[bool, str]:
     the failure this catches in practice is a readable-but-not-writable path,
     which a login test would pass.
     """
-    probe = ".pipeline_write_test"
+    # Inside the project's OWN folder (2026-12-08): a probe at the box's root
+    # proved the root, which every project shares, not the folder this
+    # project's files really go to (quotes: fineartamerica/Quotes/processed/).
+    folder = project_folder(db, project)
+    probe = f"{folder}.pipeline_write_test"
     try:
         write_bytes(db, probe, b"ok", project=project)
-        return True, "Storage is writable."
     except StorageError as e:
         return False, str(e)
+    delete_paths(db, [probe], project=project)
+    return True, f"Storage is writable: a test file was written to {folder or 'the top folder'} and removed."
+
+
+def project_folder(db: Session, project) -> str:
+    """The fixed start of this project's file paths: storage_layout up to the
+    first per-title part ({date}, {title_folder}, {filename}, ...), with
+    {site} and {project} filled in. Ends in '/' or is ''. The same tokens as
+    the writers (pipeline / quotes.import_one use P._render with these)."""
+    from . import pipeline as P
+    layout = str(P.get_setting(db, "storage_layout", project=project) or "")
+    head = layout
+    for i in range(len(layout)):
+        if layout[i] == "{" and not layout.startswith(("{site}", "{project}", "{project_slug}"), i):
+            head = layout[:i]
+            break
+    head = head[: head.rfind("/") + 1]
+    if project is None:
+        return head
+    return P._render(head, {
+        "project": P._path_token(project.name or project.slug), "project_slug": project.slug,
+        "site": P._path_token(project.target_site or "unknown")}).replace("\\", "/")

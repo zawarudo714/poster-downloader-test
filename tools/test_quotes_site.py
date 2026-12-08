@@ -161,6 +161,16 @@ for _p in (_travel, proj):
     P.set_setting(db, "storage_sftp_host", "", project=_p, by="t")
 db.commit()
 P.set_setting(db, "storage_local_root", str(BOX), project=proj, by="t"); db.commit()
+# TEST WRITE proves the project's OWN folder, not the box root every project shares (owner, 2026-12-08).
+_folder = SR.project_folder(db, proj)
+ok(_folder.endswith("/Quotes/processed/"), f"quotes' own folder from storage_layout ({_folder!r})")
+_seen = []
+_real_write = SR.write_bytes
+SR.write_bytes = lambda db_, rel, data, *, project: (_seen.append(rel), _real_write(db_, rel, data, project=project))[1]
+_okw, _msg = SR.check(db, proj)
+SR.write_bytes = _real_write
+ok(_okw and _seen == [_folder + ".pipeline_write_test"] and _folder in _msg
+   and not (BOX / _seen[0]).exists(), f"TEST WRITE writes into that folder and removes the probe ({_seen}, {_msg})")
 got = Q.import_ready(db, base=QD)
 ok(got["imported"] == 3 and got["failed"] == 1, f"first tick: 3 imported, the broken one failed alone ({got})")
 ok(db.query(M.ProcessedImage).filter(M.ProcessedImage.attempt == 2).count() == 0,

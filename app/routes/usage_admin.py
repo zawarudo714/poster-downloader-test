@@ -30,7 +30,14 @@ CHOICES = {
 
 
 @router.get("/usage", response_class=HTMLResponse)
-def usage_page(request: Request, admin: User = Depends(require_admin)):
+def usage_page(request: Request, admin: User = Depends(require_admin),
+               db: Session = Depends(get_db)):
+    # A project with no workers and no painting (quote posters) has no
+    # usage here: Home instead of travel's numbers (2026-12-08).
+    from .admin import workers_page_elsewhere
+    away = workers_page_elsewhere(request, admin, db)
+    if away is not None:
+        return away
     # `user` draws the navigation (see listing_admin.listings_page).
     return templates.TemplateResponse(
         request, "admin_usage.html",

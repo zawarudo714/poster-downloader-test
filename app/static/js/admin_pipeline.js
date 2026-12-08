@@ -183,6 +183,13 @@
       ['upscale_grain',     'number', 'Grain (0-20)',      'Fine grey film grain added after sharpening. 0 is off. Sharpening 80 with grain 4 is what Junique accepts; a plain enlargement is refused as "upscaled".'],
       ['upscale_jpeg_quality','number','JPEG quality (1-100)','Quality of the saved print file. 92 is visually lossless for photographic work; higher mostly buys file size.'],
     ],
+    // The quote posters' review panel (2026-12-08). The template draws its
+    // container only for a project with no workers; travel keeps the same
+    // key in the gpt group above, so no page ever shows it twice.
+    review: [
+      ['review_batch_size', 'number', 'Quotes per review batch',
+       'How many quotes REVIEW EVERYTHING WAITING loads at once on Approve Artwork. For example 20. 0 loads every quote waiting. The same box is on the Approve Artwork start screen.'],
+    ],
     // Credentials live in their OWN panel. They were originally inside the
     // SPENDING group, where nobody found them — "where do I put my API key"
     // is not a question anyone should have to ask twice.
@@ -225,6 +232,7 @@
       ['title_template',      'text',     'Listing title',      'Variables: {title} {letter} {index} {external_id} {variant} — plus {year} and {content_type} where the project has them (this one may not; check the Title List). {letter} is the per-image A/B/C suffix; {variant} is the colour of a quote poster, W or B. Output is folded to what the marketplace accepts, automatically.'],
       ['keywords_static',     'text',     'Static keywords',    'Appended to whatever the marketplace pre-fills. Keep the leading comma.'],
       ['description_source',  'select',   'Description source', '"master" uses the title description from the master list. "template" renders the field below. "poster" uses the description of each poster (quote posters: the engine writes one for White and one for Black).', ['master', 'template', 'poster']],
+      ['quotes_brand',        'text',     'Quotes: brand name', 'Your shop\'s brand name. When set, every quote listing ends with the engine\'s fixed brand paragraph ("This artwork is part of the <brand> collection: ...") under the description. Empty: the description alone. Changes every listing not yet uploaded.'],
       ['quotes_min_release',  'number',   'Quotes: start uploading at', 'Quotes go up only as whole White and Black pairs, and an upload run starts only when at least this many whole quotes are approved and waiting, so the colour pattern on the shop never breaks. For example 5 means 10 uploads. 1 turns the minimum off. Posters without a colour (travel) are never held.'],
       ['description_template','textarea', 'Description template','Variables: {title} {year} {description} {content_type}. Only used when source is "template".'],
     ],
@@ -325,7 +333,8 @@
 
     if (!sectionOnThisPage(name)) {
       const door = SECTION_DOOR[name];
-      if (door) { location.href = door + '#' + name; }
+      // pdProjectUrl (project_tab.js): the door opens in THIS tab's project.
+      if (door) { location.href = (window.pdProjectUrl ? window.pdProjectUrl(door) : door) + '#' + name; }
       return;
     }
 
@@ -894,14 +903,15 @@
     if (!canvas || typeof Chart === 'undefined' || !overview.history) return;
     const labels = overview.history.map((h) => h.date.slice(5));
     const data   = overview.history.map((h) => h.count);
-    if (historyChart) historyChart.destroy();
 
     const css = getComputedStyle(document.documentElement);
     const accent = css.getPropertyValue('--accent').trim() || '#e8b84b';
     const error  = css.getPropertyValue('--error').trim()  || '#e8554b';
     const sub    = css.getPropertyValue('--subtext').trim()|| '#8a8799';
 
-    historyChart = new Chart(canvas, {
+    // Updated IN PLACE on the 3-second refresh (live_chart.js): a new chart
+    // every refresh re-grew every bar from zero (owner, 2026-12-08).
+    historyChart = window.PDChart.draw(historyChart, canvas, {
       type: 'bar',
       data: {
         labels,
@@ -1489,6 +1499,7 @@
       return;
     }
     Object.keys(SETTINGS_GROUPS).forEach(renderSettingsGroup);
+    renderStorageSource();
     renderSelectors();
     renderTimings();
 
@@ -1545,6 +1556,50 @@
     }).join('');
   }
 
+  // ── WHOSE STORAGE BOX (2026-12-08) ──────────────────────────────────────
+  // A project with no Storage Box host of its own writes to travel's
+  // (storage_remote._settings), so the empty boxes and NOT SET badges told
+  // the owner the opposite of the truth. The server says which sign-in is
+  // really used (storage_sign_in); an inherited one is shown read-only, with
+  // SET ITS OWN to open the boxes. TEST WRITE always tests what is used.
+  function renderStorageSource() {
+    const grid = q('[data-settings-group="storage_sftp"]');
+    if (!grid || !settings) return;
+    let note = q('[data-storage-source]');
+    if (!note) {
+      note = document.createElement('div');
+      note.setAttribute('data-storage-source', '');
+      grid.parentNode.insertBefore(note, grid);
+    }
+    const s = settings.storage_sign_in || {};
+    const saveBtn = q('[data-action="save-settings"][data-group="storage_sftp"]');
+    const show = (on) => { grid.hidden = !on; if (saveBtn) saveBtn.hidden = !on; };
+    const where = `${esc(s.user)}@${esc(s.host)}, port ${esc(s.port)}`
+      + (s.root ? `, folder ${esc(s.root)}` : '')
+      + `, password ${s.has_password ? 'saved' : '<strong>not saved</strong>'}`;
+    if (s.source === 'inherited') {
+      note.innerHTML = `<p class="quota-note"><strong>Using ${esc(s.from)}'s Storage Box</strong>
+        (${where}). This project has no sign-in of its own, so every file goes
+        there, and TEST WRITE tests exactly that one.
+        <button type="button" class="btn btn-ghost btn-tiny" data-storage-own>SET ITS OWN</button></p>`;
+      show(false);
+      note.querySelector('[data-storage-own]').addEventListener('click', () => show(true));
+    } else if (!settings.quotes_mode) {
+      // Travel's panel is unchanged: it always used its own sign-in.
+      note.innerHTML = '';
+      show(true);
+    } else if (s.source === 'own') {
+      note.innerHTML = `<p class="muted">This project uses its own Storage Box sign-in (${where}).</p>`;
+      show(true);
+    } else if (s.source === 'none') {
+      note.innerHTML = '<p class="muted">No Storage Box sign-in is set, here or for the main project: files are written to a folder on this server.</p>';
+      show(true);
+    } else {
+      note.innerHTML = '';
+      show(true);
+    }
+  }
+
   function collectGroup(group) {
     const container = q(`[data-settings-group="${group}"]`);
     const out = {};
@@ -1590,6 +1645,7 @@
       const ver = q('[data-script-version]');
       if (ver && d.script_version) ver.textContent = d.script_version;
       settings = await getJSON(withProject(API + '/settings'));
+      if (group === 'storage_sftp') renderStorageSource();
     } catch (e) {
       setStatus(statusEl, e.message, 'error');
     }

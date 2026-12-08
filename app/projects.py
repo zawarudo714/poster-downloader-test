@@ -65,6 +65,29 @@ PROJECT_COOKIE = "pd_project"
 # master dashboard. Matches the session cookie's 14 days.
 PROJECT_COOKIE_MAX_AGE = 60 * 60 * 24 * 14
 
+# THE PAGE'S OWN PROJECT (2026-12-08). The cookie is shared by every tab of
+# one browser, so with travel open in one tab and quotes in another, a click
+# in one tab opened the project last chosen in the OTHER (owner's report).
+# A page now carries its project with it: static/js/project_tab.js adds the
+# header to every same-origin fetch/XHR and the query parameter to every
+# link and form, and main.keep_project_on_redirect keeps it across a
+# redirect. The cookie is only the fallback for a page that says nothing
+# (a typed URL, a bookmark, the first page after entering a project).
+PROJECT_HEADER = "x-project"
+PROJECT_PARAM = "project"
+
+
+def page_project_slug(request) -> Optional[str]:
+    """The project the PAGE says it is in (header, then ?project=), or None."""
+    if request is None:
+        return None
+    try:
+        slug = (request.headers.get(PROJECT_HEADER)
+                or request.query_params.get(PROJECT_PARAM) or "").strip()
+    except Exception:          # noqa: BLE001 — a non-HTTP caller
+        return None
+    return slug or None
+
 
 # ── Which projects a user may see ────────────────────────────────────────────
 
@@ -105,6 +128,8 @@ def active_project(request, db: Session, user: User) -> Optional[Project]:
 
     Resolution order — first hit that the user is actually allowed to see:
 
+      0. the page's own project    — X-Project header, then ?project=
+                                     (one browser TAB; see PROJECT_HEADER)
       1. the `pd_project` cookie   — where they navigated to this session
       2. User.last_project_id      — where they were when they last logged out
       3. for WORKERS only, their single project (or the default)
@@ -117,6 +142,12 @@ def active_project(request, db: Session, user: User) -> Optional[Project]:
     if not permitted:
         return None
     by_id = {p.id: p for p in permitted}
+
+    # Validated exactly like the cookie: a slug the user may not see is
+    # ignored, never honoured.
+    proj = project_by_slug(db, page_project_slug(request))
+    if proj is not None and proj.id in by_id:
+        return proj
 
     proj = project_by_slug(db, request.cookies.get(PROJECT_COOKIE))
     if proj is not None and proj.id in by_id:

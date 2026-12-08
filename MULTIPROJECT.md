@@ -222,3 +222,20 @@ grep -oE "API \+ '[^']+'" app/static/js/*.js
 
 And ask, every time: **would this still be right for a third project?**
 If the answer needs a "well, for MUSIK…", it is not finished.
+
+---
+
+## Which project a request is in (2026-12-08)
+
+`projects.active_project()` decides, in this order: the `X-Project` header,
+then `?project=`, then the `pd_project` cookie, then `User.last_project_id`.
+The cookie is shared by every browser tab, so a page carries its own project:
+base.html writes `<meta name="pd-project">` (empty at master level) and
+`static/js/project_tab.js` adds the header to same-origin fetch/XHR and the
+parameter to links, forms and the address bar. A script that navigates by
+hand uses `window.pdProjectUrl(url)`. Redirects keep it
+(`main.keep_project_on_redirect`). Guard: `tools/test_project_tabs.py`.
+
+A project with no workers (`processor` in `PRERENDERED_PROCESSORS`, the
+quote posters) gets its own words and stages from `app/quotes_view.py`
+(Home, Pipeline panel, Title List); Stats, Usage and Peek send it Home.

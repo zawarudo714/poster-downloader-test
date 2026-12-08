@@ -99,6 +99,30 @@ def _settings(db: Session, project) -> dict:
     return s
 
 
+def sign_in_source(db: Session, project) -> dict:
+    """
+    WHOSE Storage Box sign-in this project really uses, for the Settings
+    page (2026-12-08). The quotes project's panel read NOT SET while every
+    file went to travel's box through _settings() above; the panel now says
+    which one is used. Derived from _settings() itself, so the screen and
+    the writer cannot disagree. Never returns the password, only whether
+    one is stored.
+    """
+    own = _sign_in(db, project)
+    used = _settings(db, project)
+    if not used["host"]:
+        return {"source": "none"}
+    out = {"host": used["host"], "port": used["port"], "user": used["user"],
+           "root": used["root"], "has_password": bool(used.get("password"))}
+    if own["host"]:
+        return {"source": "own", **out}
+    from .pipeline import DEFAULT_PROJECT_SLUG
+    from .projects import project_by_slug
+    default = project_by_slug(db, DEFAULT_PROJECT_SLUG)
+    return {"source": "inherited",
+            "from": (default.name if default is not None else DEFAULT_PROJECT_SLUG), **out}
+
+
 def has_box(db: Session, project) -> bool:
     """True when files for this project go to a real Storage Box (own or inherited sign-in)."""
     return bool(_settings(db, project)["host"])

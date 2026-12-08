@@ -6,11 +6,15 @@ Everything lives in host `/opt/poster/data/quotes` (`/data/quotes` here, `/app/d
 The runner's docstring lists every folder and file.
 
 ## Runbook
-- **Start a batch:** copy the batch CSV to `/opt/poster/data/quotes/batches/` (for example
-  `quote_engine/FAA-engine/quotes/parts/part-01-final.csv`). Batches render in name order, 5 quotes per chunk.
-- **New engine package:** copy its `engine/` and `quotes/` to `/opt/poster/data/quotes/engine/`, then
-  `docker compose restart render`. The runner renders nothing until `python -I engine/lock.py verify` passes there
-  (status `waiting-for-engine`). Never edit the engine.
+- **New engine package** (it arrives as `FAA-engine.zip`): `docker compose stop render`; replace
+  `/opt/poster/data/quotes/engine/engine` and `.../engine/quotes` with the package's; check
+  `python -I engine/lock.py verify` there; `docker compose start render`. Then the runner, once per package (its
+  LOCK changes), does what the package's HANDOFF.md asks: rebuilds every description (`describe.py`), turns each
+  "re-render" row of `quotes/handoff-changes.csv` for a finished quote into a newlook request, writes the "take
+  down" rows to `takedown.csv`, and writes `listing.csv` (titles + descriptions). The site applies both files.
+  Never edit the engine.
+- **Batches:** the package's `quotes/parts/part-NN-final.csv`; the runner copies them to `batches/` and renders
+  them in name order. A new part renders by itself. Never copy batch files by hand.
 - **What is it doing:** `cat /opt/poster/data/quotes/runner_status.json` (state: rendering, re-rendering, idle,
   paused + reason, error + last_error, waiting-for-engine) or `docker compose logs --tail 50 render`.
 - **Paused:** rendering waits when 200 finished quotes still hold full-size files on the server (the site importer
@@ -24,3 +28,7 @@ The runner's docstring lists every folder and file.
   guard both ways (backlog and disk).
 - MEASURED 2026-12-07 on the server (this image, same caps, `--scale 8`, scratch folder `render_test/svc`): 2 quotes
   in about 3 minutes, posters 7.7-11.4 MB (under the limit, untouched), previews and ready lines as above.
+- MEASURED 2026-12-08 (scratchpad `test_runner_pkg.py`, the 2026-12-08 package on a 3-quote copy): a "re-render"
+  row for a finished quote → one newlook request; 222 take-downs → `takedown.csv` with numbers; `listing.csv`
+  with new titles, two-part descriptions and the `{brand}` paragraph; the same package twice → nothing repeated;
+  the guard counts a pushed folder (previews only) as pushed (the pause-at-200 bug); status "3 of 9752".

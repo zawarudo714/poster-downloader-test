@@ -41,7 +41,11 @@
   <section class="panel" data-review-picker>
     <div class="panel-head">
       <span>WAITING FOR REVIEW
+        {% if quotes %}
+        {{ info("Every quote the renderer finishes waits here, as a White and a Black " ~ (noun | default('image', true)) ~ ", until you approve it. Approving one colour approves both; RE-RENDER sends the quote back to the renderer.") }}
+        {% else %}
         {{ info("Generated images are held here until you release them. Turning the gate off on the Pipeline page lets NEW work skip this step — anything already waiting stays waiting, so nothing is released that you never looked at.") }}
+        {% endif %}
       </span>
       <span class="muted mono" data-review-summary></span>
     </div>
@@ -88,6 +92,19 @@
         </label>
         {% endif %}
       </div>
+      {% if quotes %}
+      {# THE REVIEW BATCH SIZE, WHERE HE REVIEWS (owner, 2026-12-08: "20,
+         and I cannot find where to change it"). The same setting as travel's
+         Settings field (review_batch_size), saved for this project only. #}
+      <div class="filter-row" style="margin-top:10px">
+        <label>QUOTES PER REVIEW BATCH
+          <input type="number" min="0" step="1" style="width:6em" data-review-batch-size>
+        </label>
+        <button class="btn btn-ghost btn-tiny" data-action="review-batch-save">SAVE</button>
+        <span class="muted mono" data-review-batch-status></span>
+        {{ info("How many quotes REVIEW EVERYTHING WAITING loads at once. For example 20. 0 loads every quote waiting. A batch you already have open keeps its quotes until you save it; the new size applies to the next one.") }}
+      </div>
+      {% endif %}
       <div class="filter-row" style="margin-top:10px">
         <span class="muted">…or a narrower slice:</span>
         <label>FROM <input type="date" data-review-start></label>
@@ -95,7 +112,7 @@
         <button class="btn btn-ghost btn-tiny" data-action="review-start">REVIEW&nbsp;THIS&nbsp;RANGE</button>
       </div>
       <table class="data-table" style="margin-top:12px">
-        <thead><tr><th>SAVE DATE</th><th>TITLES</th><th>IMAGES</th><th></th></tr></thead>
+        <thead><tr>{% if quotes %}<th>DATE</th><th>QUOTES</th><th>POSTERS</th>{% else %}<th>SAVE DATE</th><th>TITLES</th><th>IMAGES</th>{% endif %}<th></th></tr></thead>
         <tbody data-review-dates>
           <tr><td colspan="4" class="muted">Loading…</td></tr>
         </tbody>

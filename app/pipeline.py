@@ -402,6 +402,10 @@ DEFAULTS: dict[str, Any] = {
     # Only posters that have a colourway (SavedPoster.variant) are touched,
     # so a project without pairs is never held (claim_upload_batch).
     "quotes_min_release": 5,
+    # The shop's brand name for the quote posters' fixed brand paragraph
+    # (engine HANDOFF.md, 2026-12-08: description + blank line + the engine's
+    # brand_line with {brand} replaced). Empty = the description alone.
+    "quotes_brand": "",
 
     # ── Scheduling ───────────────────────────────────────────────────────
     # 'continuous' — the node processes/uploads whenever there is work
@@ -2185,9 +2189,12 @@ def render_description(
     project = project or project_for_title(db, title)
     source = get_setting(db, "description_source", project=project)
     if source == "poster":
-        # Quote posters: each colourway carries the engine's own text.
-        return clean_description_for_marketplace(
-            getattr(poster, "description", None) or "")
+        # Quote posters: each colourway carries the engine's own text, then
+        # the fixed brand paragraph when a brand name is set (quotes.py).
+        from .quotes import brand_paragraph
+        text = (getattr(poster, "description", None) or "").strip()
+        brand = brand_paragraph(db, project)
+        return clean_description_for_marketplace(text + ("\n\n" + brand if text and brand else ""))
     if source == "master":
         return (title.description or "").strip()
     template = get_setting(db, "description_template", project=project)
@@ -4103,6 +4110,12 @@ def _pair_released():
                             partner_pic.review_status == "approved")))
 
 
+def _paired_project(db: Session, project: Project) -> bool:
+    """True when the project's posters come in colour pairs (SavedPoster.variant set: the quote posters)."""
+    return db.query(SavedPoster.id).join(MasterTitle, SavedPoster.master_title_id == MasterTitle.id).filter(
+        MasterTitle.project_id == project.id, SavedPoster.variant.isnot(None)).first() is not None
+
+
 def quotes_waiting_to_release(db: Session, account_id: int, project: Project) -> int:
     """How many whole quotes (both colours approved) have an upload row
     waiting on this account. The number the release guard compares."""
@@ -4331,9 +4344,14 @@ def claim_upload_batch(
                         SavedPoster.original_save_date.asc(),
                         MasterTitle.external_id.asc().nullslast(),
                         UploadTracking.letter_index.asc())
-              .limit(take)
+              # A colour-paired project (quotes) reads a few more than it
+              # takes, so the next pick can always be the other colour.
+              .limit(take * 4 + 10 if _paired_project(db, project) else take)
               .all()
         )
+        if rows and rows[0][1].variant:
+            from .quotes import alternate_colours
+            rows = alternate_colours(db, rows, account.id, project)[:take]
         if not rows:
             continue
 

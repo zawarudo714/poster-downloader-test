@@ -310,8 +310,35 @@ def plan_size(st: dict, ink: dict | None, force_shrink: bool = False) -> dict | 
         k = min(1.0, ink_room(st["name"], W, H, fW * s0, fH * s0, ink)) * 0.99   # aim 1% inside: saves land 0-5 off
         return {"goal": fW * s0 * min(k, cap), "ink": ink}
     if ink_room(st["name"], W, H, fW * s0, fH * s0, ink, tol=-TOUCH_TOL) >= 1:
-        return {"touch": True, "ink": ink}
+        aim = touch_aim(W, H, fW, fH)
+        if aim is None:                          # no slider position touches a pair: the 89% cap, as on lined products
+            return {"goal": fW * s0 * cap, "ink": ink}
+        return {"touch": True, "ink": ink, "aim": aim}
     return plan_size(st, ink, force_shrink=True)
+
+
+SNAP_SLACK = 0.015  # the slider lands within +-1% of its aim (measured dry runs): a snap window must hold +-1.5%
+
+
+def touch_aim(W: float, H: float, fW: float, fH: float) -> float | None:
+    """The slider scale that makes FAA's snap touch one pair of print-box lines, or None when no position can.
+    FAA (updateArtworkProduct2026.js): width within 90-110% of the box snaps to the box width; otherwise height
+    within 90-110% snaps to the box height. rw/rh = the scale at which the width/height touches.
+    - width binds (rw <= rh): aim at rw; the width snap touches left/right, height stays inside.
+    - height binds, and the width snap would overshoot top/bottom by at most TOUCH_TOL (poster shape ~ box shape):
+      aim at rw too; the snap touches both pairs.
+    - height binds, overshoot bigger: only a size with width <= 90% and height > 90% snaps the height alone; aim at
+      the middle of that window (s in 0.9*rh .. 0.9*rw) when it holds the aim +-SNAP_SLACK.
+    - otherwise unreachable (2026-12-08: a 1.54 poster on the 1.54 weekender tote stopped at 88% and was judged
+      "small" forever by the old fixed 88% stop)."""
+    rw, rh = W / fW, H / fH
+    if rw <= rh or rw * fH - H <= TOUCH_TOL:
+        return rw
+    lo, hi = 0.9 * rh, min(0.9 * rw, 1.1 * rh)  # height in the snap window, width below it
+    mid = (lo + hi) / 2
+    if hi - lo >= 2 * SNAP_SLACK * mid:
+        return mid
+    return None
 
 
 def judge(st: dict, plan: dict | None = None) -> tuple[str, str]:
@@ -346,8 +373,10 @@ def target_pct(st: dict, plan: dict | None = None) -> float:
     s = min(pW / fW, pH / fH)
     if plan and "goal" in plan:
         s = plan["goal"] / fW
+    elif plan and "aim" in plan:
+        s = plan["aim"]                          # touch_aim: where FAA's snap touches a pair
     elif pH / fH < pW / fW and fW * s / pW >= SNAP_LOW:
-        # Near-square trap: the width snap would win and push past top/bottom. Stop where only the height snaps.
+        # No plan (ink unknown, `check`): the old near-square stop.
         s = 0.88 * pW / fW
     smin, smax = st["smin"], st["smax"]
     pct = 50 * (s - smin) / (1 - smin) if s <= 1 else 50 + 50 * (s - 1) / (smax - 1)

@@ -157,8 +157,9 @@
     const grid   = (cs.getPropertyValue('--border').trim() || '#333');
     const text   = (cs.getPropertyValue('--text').trim()   || '#ddd');
 
-    if (chartInstance) chartInstance.destroy();
-    chartInstance = new window.Chart(canvas, {
+    // One way to draw a chart site-wide (live_chart.js, 2026-12-08): the
+    // bars move to new values instead of re-growing from zero.
+    chartInstance = window.PDChart.draw(chartInstance, canvas, {
       type: 'bar',
       data: {
         labels,

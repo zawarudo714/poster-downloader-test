@@ -3,7 +3,10 @@
 Folders (host /opt/poster/data/quotes = /data/quotes here = /app/data/quotes in the web container):
   engine/            the locked engine package (engine/, quotes/), copied by hand; never edited. Nothing renders
                      until `python -I engine/lock.py verify` passes there.
-  batches/*.csv      quote batches, rendered in name order (part-01-final.csv = the 9,968 numbered quotes).
+  batches/           copies of the package's quotes/parts/part-NN-final.csv, made by the runner (never by hand);
+                     rendered in name order. A new part in a new package renders by itself.
+  takedown.csv       quotes the package took out of the catalogue (quote_id, number, why): the site drops them.
+  listing.csv        title + description + brand_line of every finished poster, rewritten once per package.
   requests/<id>.newlook   a re-render asked by the approve page (the site writes it). Done ones go to requests/done/.
   out/               the engine's one work folder for every batch (never delete out/_work/).
   ready/<id>.v<version>/  a finished quote, moved out of out/ (like export.py): <id>-white.jpg, -black.jpg,
@@ -18,6 +21,7 @@ tried once more later (TRIES); the engine's own needs-a-look/failed lists are ne
 """
 import csv
 import datetime
+import hashlib
 import json
 import os
 import shutil
@@ -35,6 +39,7 @@ Image.MAX_IMAGE_PIXELS = None
 ROOT = Path(os.environ.get("QUOTES_DIR", "/data/quotes"))
 ENGINE, OUT, BATCHES, REQ, READY_DIR = (ROOT / n for n in ("engine", "out", "batches", "requests", "ready"))
 READY, STATE, STATUS = ROOT / "ready.csv", ROOT / "runner_state.json", ROOT / "runner_status.json"
+TAKEDOWN, LISTING = ROOT / "takedown.csv", ROOT / "listing.csv"
 CHUNK = 5
 TRIES = 2                      # chunk attempts per quote (the engine itself retries a technical error 3 times inside one)
 SCALE = os.environ.get("QUOTES_SCALE", "8")
@@ -78,6 +83,14 @@ def status(state, **kw):
     s.update(kw, at=now(), done=len(read_csv(OUT / "done.csv")), ready=max(0, len(read_csv(READY))),
              needs_look=len(read_csv(OUT / "needs-a-look.csv")), failed=len(read_csv(OUT / "failed.csv")),
              state=state)
+    if state != "waiting-for-engine":
+        try:
+            ids = {i for b in batches() for i in batch_rows(b)[0]}
+            s["total"] = len(ids)
+            # quotes, not done lines: a re-render adds a line, and a quote that left the catalogue no longer counts
+            s["done"] = len({r["id"] for r in read_csv(OUT / "done.csv")} & ids)
+        except Exception:                                     # a count must never stop the loop
+            pass
     save(STATUS, s)
     print(f"{s['at']} {state} {kw if kw else ''}", flush=True)
 
@@ -113,7 +126,99 @@ def ledger():
 
 
 def batches():
-    return sorted(BATCHES.glob("*.csv"))
+    """The engine package's batches (quotes/parts/part-NN-final.csv, all locked), copied to batches/ when new or
+    changed: a new package or a new part renders with no hand copy, and the engine's id reader writes its temp file
+    beside the copy, never inside the locked folder. Rendered in name order."""
+    for src in sorted((ENGINE / "quotes" / "parts").glob("part-*-final.csv")):
+        dst = BATCHES / src.name
+        if not dst.exists() or dst.read_bytes() != src.read_bytes():
+            shutil.copyfile(src, dst)
+            print(now(), f"batch {src.name} copied from the engine package", flush=True)
+    return sorted(BATCHES.glob("part-*-final.csv"))
+
+
+def all_batches_csv():
+    """One CSV holding every batch (the engine's describe.py and newlook take one quotes file)."""
+    bs = batches()
+    if len(bs) == 1:
+        return bs[0]
+    rows, hdr = [], []
+    for b in bs:
+        for r in read_csv(b):
+            hdr += [k for k in r if k not in hdr]
+            rows.append(r)
+    return write_chunk(rows, hdr, "all-batches.csv")
+
+
+def package_key():
+    return hashlib.sha256((ENGINE / "engine" / "LOCK.sha256").read_bytes()).hexdigest()[:16]
+
+
+def apply_package(state):
+    """Once per engine package (its LOCK changes), what the package's HANDOFF.md asks of finished quotes:
+    - descriptions rebuilt for everything finished (`describe.py`, no re-render);
+    - `quotes/handoff-changes.csv`: "re-render (both colourways)" for a finished quote → a newlook request (the
+      credit printed on it changed); "take down" → a row in takedown.csv, which the site applies (never upload,
+      or take the listing down). A row is applied once (state "applied"), so a later package repeats nothing;
+    - listing.csv: title and description of every finished poster, which the site copies onto its posters (a
+      package can change shop titles, e.g. 2026-12-08: 1,234 titles got the author's full name)."""
+    key = package_key()
+    if state.get("package") == key:
+        return
+    status("applying-package", package=key)
+    rc = subprocess.run([sys.executable, "-I", "engine/describe.py", str(all_batches_csv()), str(OUT)],
+                        cwd=ENGINE).returncode
+    if rc:
+        raise RuntimeError(f"engine/describe.py stopped with exit {rc}")
+    latest = {d["quote_id"]: d["id"] for d in read_csv(OUT / "done.csv")}
+    numbers = ledger()
+    applied = set(state.get("applied", []))
+    take = {r["quote_id"]: r for r in read_csv(TAKEDOWN)}
+    for r in read_csv(ENGINE / "quotes" / "handoff-changes.csv"):
+        k = f"{r['quote_id']}|{r['action']}|{r['after']}"
+        if k in applied:
+            continue
+        if r["action"].startswith("re-render") and r["quote_id"] in latest:
+            pid = latest[r["quote_id"]]
+            REQ.mkdir(exist_ok=True)
+            (REQ / f"{pid}.newlook").write_text(pid, encoding="utf-8")
+            print(now(), f"package: re-render {pid} ({r['why']})", flush=True)
+        elif r["action"] == "take down":
+            take[r["quote_id"]] = {"quote_id": r["quote_id"],
+                                   "number": r["number"] or numbers.get(r["quote_id"], {}).get("number", ""),
+                                   "why": r["why"], "package": key}
+        applied.add(k)
+    write_rows(TAKEDOWN, list(take.values()), ["quote_id", "number", "why", "package"])
+    write_listing(latest)
+    state.update(package=key, applied=sorted(applied))
+    save(STATE, state)
+
+
+def write_rows(p, rows, fields):
+    tmp = p.with_suffix(".tmp")
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+    os.replace(tmp, p)
+
+
+def write_listing(latest):
+    """listing.csv: number, quote_id, id, colourway, title (faa_title), description, brand_line — every finished
+    quote still in the catalogue. The site applies it when the file changes."""
+    titles = {r.get("quote_id", ""): r.get("faa_title", "") for b in batches() for r in batch_rows(b)[0].values()}
+    descs = {(r["id"], r["colourway"]): r for r in read_csv(OUT / "descriptions.csv")}
+    numbers = ledger()
+    rows = []
+    for qid, pid in latest.items():
+        if qid not in titles:                                 # left the catalogue
+            continue
+        for c in ("white", "black"):
+            d = descs.get((pid, c), {})
+            rows.append({"number": numbers.get(qid, {}).get("number", ""), "quote_id": qid, "id": pid,
+                         "colourway": c, "title": titles[qid], "description": d.get("description", ""),
+                         "brand_line": d.get("brand_line", "")})
+    write_rows(LISTING, rows, ["number", "quote_id", "id", "colourway", "title", "description", "brand_line"])
 
 
 def write_chunk(rows, hdr, name):
@@ -206,11 +311,19 @@ def do_requests(state):
     return True
 
 
+def holds_full_size(folder):
+    """True while a ready folder still holds a full-size file, by its EXACT name (<id>-white.jpg etc.). A pattern
+    such as *-white.jpg also matched the kept preview-white.jpg, so every pushed quote counted and rendering paused
+    at 200 (2026-12-08)."""
+    pid = folder.name.rsplit(".v", 1)[0]
+    return any((folder / f"{pid}-{k}").exists() for k in KINDS)
+
+
 def held_back():
     """Why new rendering must wait, or "" to go on. Full-size files stay on this shared server until the site's
     importer has pushed them to the Storage Box (then it deletes them); if the importer is down, rendering on would
     fill the disk (~30-60 MB a quote). Re-render requests are never held: they are few and the owner waits on them."""
-    waiting = sum(1 for f in READY_DIR.iterdir() if f.is_dir() and any(f.glob("*-white.jpg")))
+    waiting = sum(1 for f in READY_DIR.iterdir() if f.is_dir() and holds_full_size(f))
     if waiting >= MAX_UNPUSHED:
         return f"{waiting} finished quotes still wait for the site to push them to the Storage Box"
     free = shutil.disk_usage(ROOT).free
@@ -252,6 +365,7 @@ def main():
     state = load(STATE, {})
     while True:
         try:
+            apply_package(state)                              # once per new engine package
             harvest(state)                                    # finishes anything a restart cut off
             if not (do_requests(state) or do_chunk(state)):
                 if not held_back():                       # else do_chunk already said "paused" and why

@@ -1531,6 +1531,17 @@ delete it there by hand.
 - In the Worker Images zoom, double-click GENERIC: the comment box should
   read "GENERIC" once.
 
+## 128. QUOTE POSTERS: APPROVE PAGE AND UPLOADS — v313
+
+- All Projects → Quote Posters → Approve Artwork: the line "Renderer: …" says what the renderer is doing.
+  REVIEW EVERYTHING WAITING shows one poster per quote, White and Black taking turns down the page.
+- Posters per page (2 to 10) changes the page size. 9 keeps the page; 7 picks RE-RENDER (yellow), U picks
+  DROP (red), then click posters. SAVE & RELEASE says how many pages are not kept yet.
+- Approving a quote approves BOTH colours; RE-RENDER sends both back to the renderer (about 2 minutes later
+  the new version is back on this page).
+- Settings (Quote Posters): "Quotes: start uploading at" (default 5; 1 = off).
+- After the node copy and the quote account: the first real upload puts the text picture on every product.
+
 ## NOT ON THIS LIST, ON PURPOSE
 
 **Re-importing the catalogue.** No longer needed at all — corrected

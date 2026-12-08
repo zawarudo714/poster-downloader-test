@@ -5301,24 +5301,10 @@ label.inline-check {
   }
 }
 
-/* ── The pulse strip ──────────────────────────────────────────────────── */
-.pulse-strip {
-  border-bottom: 1px solid var(--border);
-  background: var(--card);
-  padding: 4px 16px;
-  font-size: 12px;
-}
-.pulse-row {
-  display: flex; align-items: center; gap: 14px;
-  overflow-x: auto;                /* phones: scroll, never wrap into a wall */
-  white-space: nowrap;
-  scrollbar-width: none;
-}
-.pulse-row::-webkit-scrollbar { display: none; }
-/* `.pulse-item` and its colour rules lived here until v165. The strip is
-   chips now; the old classes are gone rather than left disabled, because a
-   dead selector is the next session reasoning about styling that cannot
-   apply. The replacements are at the end of this file. */
+/* The pulse strip's rules lived here until 2026-12-08: it became the
+   status panel at the foot of the sidebar (`.pulse-panel`, near the end of
+   this file). Removed, not disabled: a dead selector is the next session
+   reasoning about styling that cannot apply. */
 
 /* ── Project home: the journey strip ─────────────────────────────────── */
 .journey {
@@ -5503,8 +5489,7 @@ input:focus, select:focus, textarea:focus {
     border-right: 1px solid rgba(150,155,200,0.1);
     z-index: 60;
   }
-  body.has-rail .page,
-  body.has-rail .pulse-strip { margin-left: var(--rail-w); }
+  body.has-rail .page { margin-left: var(--rail-w); }
   body.has-rail .page { max-width: calc(1240px + var(--rail-w)); }
 
   body.has-rail .topnav .navlink {
@@ -6289,135 +6274,211 @@ body.has-rail .nav-group-btn .nav-badge { opacity: 1; }
 }
 
 /* ══════════════════════════════════════════════════════════════════════
-   v165 — THE STATUS STRIP, REBUILT AS CHIPS
+   2026-12-08 — THE STATUS PANEL AT THE FOOT OF THE SIDEBAR
    ══════════════════════════════════════════════════════════════════════
-   The owner (2026-09-09): "the area where there is machine on, 1 worker
-   online — the visual there is really barebones and doesnt match the site."
+   Replaces the v165 chip strip across the top of every page. The owner:
+   "it's just words and I can't really tell what's going on", and with two
+   projects, "which one is doing which work". So: a dot per machine in the
+   colour of its state, a progress bar for the renderer, and each project's
+   own tag (its colour and two letters) on every line that belongs to it.
 
-   It was three runs of plain text on a bare bar. Everything else on this
-   site is a bordered card on a slightly lifted background, so the one strip
-   that is on EVERY screen was the one thing that looked unfinished.
+   Two colour families that never mix:
+     STATE (the dots): green on · violet busy · sky waiting · amber stopped
+                       on purpose · red wrong · rose waiting on you · grey idle
+     PROJECT (the tags): set per project by pulse.js (--ptint), never green,
+                       amber or red, so a project never reads as a state.
 
-   Each item is now a chip: a quiet label saying what the figure means, the
-   figure itself in the reading colour, and a border in the colour of what
-   it is telling you. The label matters as much as the colour — "idle" alone
-   needed you to know what was idle. */
-.pulse-strip {
+   It sits at the bottom of the rail (margin-top: auto), after the menu, so
+   it never covers a link; on a short window the rail scrolls. A tried
+   version that stuck to the bottom hid half the menu under it. What must
+   not wait for a scroll — an alarm — gets a red pill that DOES stick to the
+   rail's foot (`.pp-alarm-pill`) and jumps down to the panel. */
+.pulse-panel, .pp-alarm-pill {
+  --pp-ok: 79 201 141; --pp-busy: 150 135 245; --pp-queue: 104 176 232;
+  --pp-warn: 230 165 70; --pp-bad: 236 98 92; --pp-you: 232 134 186; --pp-idle: 140 145 175;
+}
+.pulse-panel {
+  margin-top: auto;
+  padding: 9px 10px 10px;
+  border-radius: 9px;
   background: var(--bg);
-  border-bottom: 1px solid rgba(150,155,200,0.1);
-  padding: 7px 18px;
-  font-size: 12px;
-}
-.pulse-row {
-  display: flex; align-items: center; gap: 8px;
-  overflow-x: auto;                /* phones: scroll, never wrap into a wall */
-  white-space: nowrap;
-  scrollbar-width: none;
-}
-.pulse-row::-webkit-scrollbar { display: none; }
-
-.pulse-chip {
-  display: inline-flex; align-items: center; gap: 7px;
-  flex: 0 0 auto;
-  padding: 4px 10px;
-  border-radius: 4px;
-  border: 1px solid rgba(var(--chip-tint, 150 155 200), 0.28);
-  background: rgba(var(--chip-tint, 150 155 200), 0.08);
-  text-decoration: none;
-  line-height: 1.5;
-  transition: background .12s linear, border-color .12s linear;
-}
-a.pulse-chip:hover {
-  background: rgba(var(--chip-tint, 150 155 200), 0.16);
-  border-color: rgba(var(--chip-tint, 150 155 200), 0.5);
-}
-/* The quiet half says WHAT, the loud half says HOW MANY. Reading the strip
-   at a glance should give you the numbers; reading it properly gives you
-   what they are. */
-.pulse-label {
-  color: var(--subtext);
-  font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase;
-}
-.pulse-value {
+  border: 1px solid rgba(150,155,200,0.16);
+  font-size: 11.5px;
+  line-height: 1.35;
   color: var(--text);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
 }
-.pulse-dot {
-  width: 7px; height: 7px; border-radius: 50%;
-  background: rgb(var(--chip-tint, 150 155 200));
-  flex: 0 0 auto;
+html.theme-light .pulse-panel, html.theme-light .pp-alarm-pill {
+  --pp-ok: 22 140 90; --pp-busy: 99 83 214; --pp-queue: 40 120 190;
+  --pp-warn: 176 112 20; --pp-bad: 194 69 61; --pp-you: 186 70 130; --pp-idle: 120 124 150;
 }
-/* The last-worker-action chip carries a whole sentence with a title in it,
-   which is the one value in the strip whose length we do not control. Cap
-   the sentence with an ellipsis so the chip stays in line with its
-   neighbours (the full text is in the hover tooltip), and mute the
-   timestamp so WHAT reads louder than WHEN. */
-.pulse-action-text {
-  display: inline-block;
-  max-width: 340px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  vertical-align: bottom;
+.pp-alarm-pill {
+  position: sticky; bottom: -10px; z-index: 3;
+  margin: 8px 0 6px;
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: rgb(var(--pp-bad)); color: #fff;
+  font-size: 11.5px; font-weight: 600; text-decoration: none;
+  box-shadow: 0 4px 14px rgba(0,0,0,0.35);
 }
-.pulse-when {
+.pp-alarm-pill:hover { filter: brightness(1.08); }
+.pp-alarm-pill[hidden] { display: none; }
+.pp-alarm-pill { margin-top: auto; }
+.pp-alarm-pill:not([hidden]) + .pulse-panel { margin-top: 0; }
+.pp-title {
+  display: flex; align-items: baseline; justify-content: space-between;
+  font-size: 10px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase;
   color: var(--subtext);
-  font-weight: 400;
-  margin-left: 5px;
-  white-space: nowrap;
+  margin-bottom: 4px;
+}
+/* When the answers were last refreshed: a panel frozen by a dead
+   connection looks exactly like a panel reporting a calm system. */
+.pp-stamp { font-weight: 400; letter-spacing: 0; opacity: 0.7; text-transform: none; }
+
+.pp-sec { margin-top: 8px; }
+.pp-head {
+  font-size: 9.5px; letter-spacing: 0.13em; text-transform: uppercase;
+  color: var(--subtext); opacity: 0.8;
+  padding: 0 0 3px; margin-bottom: 2px;
+  border-bottom: 1px solid rgba(150,155,200,0.12);
 }
 
-/* One tint per kind of news. Written as raw numbers so the same value can
-   be a border, a wash and a dot without three colour definitions. */
-.pulse-ok    { --chip-tint: 79 221 161; }   /* green  — the machine is up */
-.pulse-busy  { --chip-tint: 168 155 250; }  /* violet — work in progress */
-.pulse-queue { --chip-tint: 121 192 242; }  /* sky    — work waiting */
-.pulse-warn  { --chip-tint: 240 180 94; }   /* amber  — deliberately stopped */
-.pulse-bad   { --chip-tint: 242 114 109; }  /* red    — something is wrong */
-.pulse-you   { --chip-tint: 240 154 200; }  /* rose   — waiting on the owner */
-.pulse-idle  { --chip-tint: 150 155 200; }  /* grey   — nothing to report */
+/* One row: what it is on the left, the figure on the right. */
+.pp-row {
+  display: flex; align-items: center; gap: 6px;
+  padding: 2px 4px; margin: 0 -4px;
+  border-radius: 4px;
+  color: inherit; text-decoration: none;
+  min-height: 20px;
+}
+a.pp-row:hover { background: rgba(150,155,200,0.12); }
+.pp-left {
+  display: flex; align-items: center; gap: 6px;
+  min-width: 0; flex: 1 1 auto;
+}
+.pp-num {
+  margin-left: auto; padding-left: 6px; flex: 0 0 auto;
+  font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.pp-sub { color: var(--subtext); font-size: 10.5px; }
+.pp-tiny { font-size: 10px; }
+.pp-indent { padding-left: 17px; }
+.pp-quiet { color: var(--subtext); }
 
-/* The machine being OFF is the one thing on this strip worth a heartbeat.
-   Everything else stays still, so the movement means something. */
-.pulse-bad .pulse-dot { animation: pulse-beat 1.6s ease-in-out infinite; }
-@keyframes pulse-beat {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(242,114,109,0.6); }
-  50%      { box-shadow: 0 0 0 5px rgba(242,114,109,0); }
+/* The state dots. */
+.pp-dot {
+  width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto;
+  background: rgb(var(--tone, var(--pp-idle)));
+  box-shadow: 0 0 0 2px rgba(var(--tone, var(--pp-idle)), 0.2);
 }
-@media (prefers-reduced-motion: reduce) {
-  .pulse-bad .pulse-dot { animation: none; }
+.pp-ok    { --tone: var(--pp-ok); }
+.pp-busy  { --tone: var(--pp-busy); }
+.pp-queue { --tone: var(--pp-queue); }
+.pp-warn  { --tone: var(--pp-warn); }
+.pp-bad   { --tone: var(--pp-bad); }
+.pp-you   { --tone: var(--pp-you); }
+.pp-idle  { --tone: var(--pp-idle); }
+/* A machine being OFF is the one thing here worth a heartbeat. Everything
+   else stays still, so the movement means something. */
+.pp-dot.pp-bad { animation: pp-beat 1.6s ease-in-out infinite; }
+@keyframes pp-beat {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(var(--pp-bad), 0.6); }
+  50%      { box-shadow: 0 0 0 5px rgba(var(--pp-bad), 0); }
 }
+@media (prefers-reduced-motion: reduce) { .pp-dot.pp-bad { animation: none; } }
 
-/* When the answers were last refreshed. Pushed to the far end, quiet, and
-   there for one reason: a strip frozen by a dead connection looks exactly
-   like a strip reporting a calm system. */
-.pulse-stamp {
-  margin-left: auto; padding-left: 12px;
-  color: var(--subtext); opacity: 0.55; font-size: 10.5px;
-  flex: 0 0 auto;
-}
+.pp-alarm, .pp-bad-row { color: rgb(var(--pp-bad)); font-weight: 600; }
+.pp-warn-row, .pp-warn-text { color: rgb(var(--pp-warn)); }
+.pp-you .pp-num { color: rgb(var(--pp-you)); }
 
-/* The alarm line keeps its own shape — it is a sentence, not a figure. */
-.pulse-alarms { display: flex; flex-direction: column; gap: 3px; padding: 5px 0 2px; }
-.pulse-alarm {
-  display: inline-flex; align-items: center; gap: 8px;
-  color: var(--error); text-decoration: none; font-size: 12px;
-}
-.pulse-alarm-mark {
+/* The project's tag: its colour and the same two letters as the top bar. */
+.pp-tag {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 15px; height: 15px; border-radius: 50%;
-  background: rgba(242,114,109,0.18);
-  border: 1px solid rgba(242,114,109,0.45);
-  font-size: 10px; font-weight: 700;
-  flex: 0 0 auto;
+  min-width: 20px; height: 15px; padding: 0 3px;
+  border-radius: 3px; flex: 0 0 auto;
+  font-size: 9px; font-weight: 700; letter-spacing: 0.04em;
+  color: rgb(var(--ptint));
+  background: rgba(var(--ptint), 0.16);
+  border: 1px solid rgba(var(--ptint), 0.5);
 }
-.pulse-alarm:hover { text-decoration: underline; }
+html.theme-light .pp-tag { color: color-mix(in srgb, rgb(var(--ptint)) 60%, #000); }
+.pp-tag-all { --ptint: 150 155 200; }
+
+/* The renderer's progress. */
+.pp-progress { display: flex; align-items: center; gap: 6px; padding-top: 2px; padding-bottom: 2px; }
+.pp-bar {
+  flex: 1 1 auto; height: 6px; border-radius: 3px; overflow: hidden;
+  background: rgba(150,155,200,0.18);
+}
+.pp-bar-fill {
+  height: 100%; border-radius: 3px;
+  background: rgb(var(--tone, var(--pp-busy)));
+}
+.pp-progress-text { font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--subtext); flex: 0 0 auto; }
+
+/* One project: a card edged in its own colour. */
+.pp-proj {
+  margin: 4px 0 6px; padding: 3px 6px 4px 8px;
+  border-radius: 6px;
+  border-left: 3px solid rgba(var(--ptint), 0.7);
+  background: rgba(var(--ptint), 0.05);
+}
+.pp-proj.is-active { background: rgba(var(--ptint), 0.11); }
+.pp-proj .pp-row { margin: 0 -4px; }
+.pp-proj-head {
+  display: flex; align-items: center; gap: 6px;
+  color: inherit; text-decoration: none;
+  font-weight: 600; padding: 1px 0 2px;
+}
+.pp-proj-head:hover .pp-proj-name { text-decoration: underline; }
+.pp-proj-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-here {
+  margin-left: auto; flex: 0 0 auto;
+  font-size: 9px; font-weight: 400; letter-spacing: 0.05em; color: var(--subtext);
+}
+
+/* The last thing a worker did: the sentence capped, the time muted. */
+.pp-action { gap: 6px; }
+.pp-action-text {
+  flex: 1 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--subtext);
+}
+.pp-when { flex: 0 0 auto; color: var(--subtext); opacity: 0.75; font-size: 10px; }
+
+/* Alarms: sentences, red, first in the panel. */
+.pp-alarm-line {
+  display: flex; align-items: flex-start; gap: 6px;
+  margin: 4px 0; padding: 5px 6px;
+  border-radius: 5px;
+  background: rgba(var(--pp-bad), 0.12);
+  border: 1px solid rgba(var(--pp-bad), 0.35);
+  color: rgb(var(--pp-bad));
+  text-decoration: none; font-size: 11px; line-height: 1.3;
+}
+.pp-alarm-line:hover { background: rgba(var(--pp-bad), 0.2); }
+.pp-mark {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 14px; height: 14px; border-radius: 50%; flex: 0 0 auto;
+  background: rgba(var(--pp-bad), 0.2);
+  font-size: 9px; font-weight: 700;
+}
+
+/* On a phone the panel is inside the closed menu: the menu button itself
+   wears a red ring while there is an alarm. */
+.nav-toggle.has-alarm { border-color: var(--error); box-shadow: 0 0 0 2px rgba(242,114,109,0.35); }
 
 @media (max-width: 700px) {
-  /* On a phone the labels are what get dropped, never the numbers. */
-  .pulse-strip { padding: 6px 12px; }
-  .pulse-chip { padding: 3px 8px; gap: 5px; }
-  .pulse-label { font-size: 9.5px; letter-spacing: 0.05em; }
-  .pulse-stamp { display: none; }
+  .pulse-panel { margin: 14px 12px 0; }
+  .pp-alarm-pill { margin-left: 12px; margin-right: 12px; }
+}
+/* The rail is a column of fixed height, and `.topnav` wraps (a rule from
+   the top-bar days): a menu plus this panel taller than the window wrapped
+   the panel into a second column off the rail's edge. One column, always;
+   the rail scrolls instead. */
+@media (min-width: 701px) {
+  body.has-rail .topnav { flex-wrap: nowrap; }
+  body.has-rail .topnav > * { flex-shrink: 0; }
 }
 
 /* ══════════════════════════════════════════════════════════════════════

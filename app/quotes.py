@@ -207,6 +207,11 @@ def import_ready(db: Session, *, base: Path = None, budget_s: float = TICK_BUDGE
     newest: dict[str, int] = {}
     for r in lines:
         newest[r["id"]] = max(newest.get(r["id"], 0), int(r.get("version") or 1))
+    try:
+        out["catalogue"] = apply_catalogue(db, proj, base)
+    except Exception as e:                          # noqa: BLE001 — never blocks importing
+        db.rollback()
+        log.warning("Quote catalogue update failed (tried again next tick): %s", e)
     started = time.monotonic()
     for r in lines:
         try:
@@ -317,6 +322,7 @@ def import_one(db: Session, proj: Project, line: dict, folder: Path) -> MasterTi
             w, h = im.size
         size = jpg.stat().st_size
         desc = ((descs.get(c) or {}).get("description") or "").strip() or None
+        remember_brand_line(base_of(folder), (descs.get(c) or {}).get("brand_line") or "")
         poster = posters.get(variant)
         if poster is None:
             poster = SavedPoster(
@@ -351,6 +357,207 @@ def import_one(db: Session, proj: Project, line: dict, folder: Path) -> MasterTi
     db.flush()
     P.recompute_title_status(db, title)
     return title
+
+
+# ═════════════════════════════════════════════════════════════════════════
+#  UPLOAD ORDER: the colours always take turns
+# ═════════════════════════════════════════════════════════════════════════
+
+def alternate_colours(db: Session, rows: list, account_id: int, proj) -> list:
+    """
+    The claim's candidates (tracking, poster, title, picture), already in
+    upload_seq order, re-picked so no two posters of one colour go up one
+    after the other (DECISIONS.md "Upload"). upload_seq alone gives that only
+    while every quote of a run is there; a dropped, parked or re-rendering
+    quote left two of one colour touching at the gap (found 2026-12-07).
+
+      1. A poster whose partner colour is already up (or going up) comes
+         first: "a run cut short sends the missing partner colours first".
+      2. Then each pick is the first candidate of the OTHER colour than the
+         one before it; the one before the first is the account's last
+         finished upload in this project. Only when no other colour is waiting does
+         the same colour follow.
+    """
+    from .models import UploadTracking
+    last = (db.query(SavedPoster.variant)
+              .join(UploadTracking, UploadTracking.saved_poster_id == SavedPoster.id)
+              .filter(UploadTracking.account_id == account_id,
+                      UploadTracking.project_id == proj.id,
+                      UploadTracking.status == "uploaded",       # one claim's rows share a claim time
+                      SavedPoster.variant.isnot(None))
+              .order_by(UploadTracking.uploaded_at.desc(), UploadTracking.id.desc())
+              .first())
+    prev = last[0] if last else None
+    titles = {r[1].master_title_id for r in rows}
+    half_up = {t for (t,) in db.query(SavedPoster.master_title_id)
+                 .join(UploadTracking, UploadTracking.saved_poster_id == SavedPoster.id)
+                 .filter(SavedPoster.master_title_id.in_(titles),
+                         UploadTracking.account_id == account_id,
+                         UploadTracking.status.in_(("uploaded", "uploading")))}
+    pool = sorted(rows, key=lambda r: 0 if r[1].master_title_id in half_up else 1)   # stable: seq order kept
+    out = []
+    while pool:
+        i = next((k for k, r in enumerate(pool) if r[1].variant != prev), 0)
+        pick = pool.pop(i)
+        out.append(pick)
+        prev = pick[1].variant
+    return out
+
+
+# ═════════════════════════════════════════════════════════════════════════
+#  ENGINE PACKAGE CHANGES: titles, descriptions, brand, take-downs
+# ═════════════════════════════════════════════════════════════════════════
+#
+# A new engine package can change finished quotes (HANDOFF.md; 2026-12-08:
+# 1,234 shop titles got the author's full name, descriptions v3, 222 quotes
+# left the catalogue). The render service applies the package once and leaves
+# two files here; this applies them to the site, each time one changes:
+#   listing.csv   number, quote_id, id, colourway, title, description, brand_line
+#   takedown.csv  quote_id, number, why
+# Already-queued uploads pick the new title up by themselves: the claim
+# renders the title again (pipeline.claim_upload_items).
+
+SITE_STATE = "site_state.json"
+BRAND_LINE = "brand_line.txt"
+
+
+def base_of(folder: Path) -> Path:
+    return folder.parent.parent                  # <base>/ready/<folder>
+
+
+def _state(base: Path) -> dict:
+    try:
+        return json.loads((base / SITE_STATE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_state(base: Path, st: dict) -> None:
+    tmp = base / (SITE_STATE + ".tmp")
+    tmp.write_text(json.dumps(st, indent=1), encoding="utf-8")
+    os.replace(tmp, base / SITE_STATE)
+
+
+def remember_brand_line(base: Path, line: str) -> None:
+    """The engine's ONE fixed brand paragraph (holds {brand}); kept so every listing, old or new, uses the latest."""
+    line = (line or "").strip()
+    if not line:
+        return
+    p = base / BRAND_LINE
+    try:
+        if p.exists() and p.read_text(encoding="utf-8") == line:
+            return
+        p.write_text(line, encoding="utf-8")
+    except OSError:
+        pass
+
+
+def brand_paragraph(db: Session, proj, base: Path = None) -> str:
+    """The brand paragraph to add under every description, or '' (HANDOFF.md: no brand name set → description
+    alone; never type the brand into the engine). The name is the setting `quotes_brand`."""
+    from . import pipeline as P
+    brand = str(P.get_setting(db, "quotes_brand", project=proj) or "").strip()
+    if not brand:
+        return ""
+    try:
+        line = ((base or QUOTES_DIR) / BRAND_LINE).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    return line.replace("{brand}", brand)
+
+
+def _csv_rows(p: Path) -> list[dict]:
+    import csv
+    with open(p, encoding="utf-8-sig", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def apply_catalogue(db: Session, proj, base: Path) -> dict:
+    """listing.csv and takedown.csv onto the quotes already on the site, each time one of them changes."""
+    from . import pipeline as P
+    st = _state(base)
+    got = {"retitled": 0, "redescribed": 0, "taken_down": 0, "live_to_take_down": 0}
+    titles = None
+
+    def by_number():
+        return {t.external_id: t for t in db.query(MasterTitle).filter(
+            P.project_scope(proj.id, default_project_id=P._default_project_id(db)))}
+
+    lst = base / "listing.csv"
+    if lst.exists() and st.get("listing") != lst.stat().st_mtime_ns:
+        titles = by_number()
+        for r in _csv_rows(lst):
+            t = titles.get(int(r["number"])) if (r.get("number") or "").isdigit() else None
+            if t is None:
+                continue
+            new_title = (r.get("title") or "").strip()
+            if new_title and t.marketplace_title != new_title:
+                t.marketplace_title = new_title
+                got["retitled"] += 1
+            remember_brand_line(base, r.get("brand_line") or "")
+            variant = {"white": "W", "black": "B"}.get(r.get("colourway"))
+            poster = (db.query(SavedPoster).filter(SavedPoster.master_title_id == t.id,
+                                                   SavedPoster.variant == variant,
+                                                   SavedPoster.deleted_at.is_(None)).first())
+            desc = (r.get("description") or "").strip() or None
+            if poster is not None and desc and poster.description != desc:
+                poster.description = desc
+                got["redescribed"] += 1
+        db.commit()
+        st["listing"] = lst.stat().st_mtime_ns
+
+    td = base / "takedown.csv"
+    if td.exists() and st.get("takedown") != td.stat().st_mtime_ns:
+        titles = titles or by_number()
+        rows = {int(r["number"]): r for r in _csv_rows(td) if (r.get("number") or "").isdigit()}
+        now = datetime.utcnow()
+        live = []
+        for number, r in rows.items():
+            t = titles.get(number)
+            if t is None:
+                continue
+            why = f"Taken out of the catalogue by the engine package: {r.get('why') or ''}"[:2000]
+            for poster in db.query(SavedPoster).filter(SavedPoster.master_title_id == t.id,
+                                                      SavedPoster.deleted_at.is_(None)):
+                if _take_down(db, poster, why, now, live):
+                    got["taken_down"] += 1
+            P.recompute_title_status(db, t)
+        db.commit()
+        got["live_to_take_down"] = len(live)
+        st["live_to_take_down"] = sorted(set(st.get("live_to_take_down", [])) | set(live))
+        if live:
+            log.warning("Quote listings to take down on the marketplace by hand: %s", live)
+        st["takedown"] = td.stat().st_mtime_ns
+    _save_state(base, st)
+    return got
+
+
+def _take_down(db: Session, poster: SavedPoster, why: str, now, live: list) -> bool:
+    """Never upload a quote that left the catalogue. One already live is listed for the owner (FAA listings are
+    deleted by hand; nothing here deletes on the marketplace). True when this changed something."""
+    from .models import UploadTracking
+    changed, is_live = False, False
+    for tr in db.query(UploadTracking).filter(UploadTracking.saved_poster_id == poster.id):
+        if tr.status == "uploaded":
+            is_live = True
+            live.append(tr.remote_title or tr.remote_id or f"poster {poster.id}")
+        elif tr.status in ("pending", "failed", "relist"):
+            tr.status = "skipped"
+            changed = True
+    if is_live:
+        return changed
+    if poster.pipeline_status != "unusable":
+        poster.pipeline_status = "unusable"
+        poster.unusable_reason = why
+        poster.unusable_at = now
+        poster.unusable_by = "engine package"
+        changed = True
+    for pi in db.query(ProcessedImage).filter(ProcessedImage.saved_poster_id == poster.id,
+                                              ProcessedImage.is_current == 1):
+        if pi.review_status != "unusable":
+            pi.review_status = "unusable"
+            changed = True
+    return changed
 
 
 # ═════════════════════════════════════════════════════════════════════════

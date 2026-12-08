@@ -129,6 +129,29 @@ def current_project(request: Request, admin: User, db: Session) -> Project:
     return active_project(request, db, admin) or ensure_default_project(db)
 
 
+def workers_page_elsewhere(request: Request, admin: User, db: Session):
+    """
+    A redirect to the project's Home when the project has NO workers.
+
+    Stats, Usage and Peek describe workers and paid painting. Opened inside
+    the quote posters (no workers) they showed travel's people and numbers,
+    a door from one project into the other's machinery (owner, 2026-12-08).
+    The nav hides them there; this closes a typed URL or old bookmark too.
+    """
+    from ..pipeline import project_has_sourcing
+    proj = active_project(request, db, admin)
+    if proj is not None and not project_has_sourcing(proj):
+        return RedirectResponse(url="/admin/home", status_code=303)
+    return None
+
+
+def projects_with_workers(db: Session) -> list:
+    """Projects a worker filter may offer: never one that has no workers."""
+    from ..pipeline import project_has_sourcing
+    return [p for p in db.query(Project).order_by(Project.id.asc()).all()
+            if project_has_sourcing(p)]
+
+
 # ── The project home page, and the pulse behind every screen ────────────────
 
 @router.get("/home", response_class=HTMLResponse)
@@ -160,6 +183,159 @@ def _skip_is_unread():
     return or_(MasterTitle.skip_acked_at.is_(None),
                and_(MasterTitle.skipped_at.isnot(None),
                     MasterTitle.skipped_at > MasterTitle.skip_acked_at))
+
+
+# What the worker machine's jobs are called on the screen. Painting and
+# uploading are left out on purpose: they are counted in PICTURES, which is
+# the more useful number ("3 painting" beats "1 paint job").
+_JOB_WORDS = {
+    "listing_check":   "checking listings",
+    "listing_swap":    "swapping listing pictures (removed v289)",
+    "earnings_read":   "reading the money",
+    "profile_cleanup": "tidying a browser profile",
+    "test_download":   "running a download test",
+    "test_process":    "running a paint test",
+    "test_upload":     "running an upload test",
+}
+
+
+def _pulse_projects(db: Session, proj, node_names: list) -> dict:
+    """
+    The sidebar status panel's facts, PER PROJECT (2026-12-08).
+
+    The owner: with two projects on one machine he could not tell "which one
+    is doing which work". The old strip summed everything across projects;
+    this says the same numbers split by project, so the panel can put the
+    project's own tag beside each one. Every count is one GROUP BY, so the
+    whole answer is a handful of queries whatever the number of projects.
+
+    Pictures belong to a project through their master title; a title with
+    no project is the default project's (the 101,605 old rows), exactly as
+    projects.project_scope() decides it.
+    """
+    from .. import pipeline as P
+    from ..models import AIBatch, AIBatchItem, PipelineJob, Project as _Project
+
+    projects = (db.query(_Project).filter(_Project.is_active == 1)
+                  .order_by(_Project.id).all())
+    default_id = next((p.id for p in projects
+                       if p.slug == P.DEFAULT_PROJECT_SLUG), None)
+
+    def grouped(rows):
+        out = {}
+        for pid, n in rows:
+            key = pid if pid is not None else default_id
+            out[key] = out.get(key, 0) + int(n or 0)
+        return out
+
+    def posters(*cond):
+        return grouped(db.query(MasterTitle.project_id, func.count(SavedPoster.id))
+                         .select_from(SavedPoster)
+                         .join(MasterTitle, SavedPoster.master_title_id == MasterTitle.id)
+                         .filter(SavedPoster.deleted_at.is_(None), *cond)
+                         .group_by(MasterTitle.project_id).all())
+
+    processing = SavedPoster.pipeline_status == "processing"
+    in_batch = SavedPoster.claimed_by.like("batch:%")
+    on_node = SavedPoster.claimed_by.in_(node_names or ["\x00"])
+    painting_server = posters(processing, ~on_node,
+                              or_(SavedPoster.claimed_by.is_(None), ~in_batch))
+    painting_node = posters(processing, on_node)
+    to_paint = posters(SavedPoster.pipeline_status == "greenlit")
+
+    step2_out = grouped(db.query(AIBatch.project_id, func.count(AIBatchItem.id))
+                          .join(AIBatch, AIBatch.id == AIBatchItem.batch_id)
+                          .filter(AIBatch.stage == 2, AIBatch.collected_at.is_(None),
+                                  AIBatchItem.outcome.is_(None))
+                          .group_by(AIBatch.project_id).all())
+    at_openai = posters(processing, in_batch)
+    for pid, n in step2_out.items():
+        at_openai[pid] = at_openai.get(pid, 0) + n
+
+    def images(*cond):
+        return grouped(db.query(ProcessedImage.project_id, func.count(ProcessedImage.id))
+                         .join(SavedPoster, ProcessedImage.saved_poster_id == SavedPoster.id)
+                         .filter(ProcessedImage.is_current == 1,
+                                 SavedPoster.deleted_at.is_(None), *cond)
+                         .group_by(ProcessedImage.project_id).all())
+    step2_waiting = images(ProcessedImage.review_status == "step2")
+    # The same spelling as the nav's Approve Artwork badge (current rows
+    # only, live posters only), so the panel and the badge agree.
+    to_approve = images(ProcessedImage.review_status == "pending")
+
+    def uploads(status):
+        return grouped(db.query(UploadTracking.project_id, func.count(UploadTracking.id))
+                         .filter(UploadTracking.status == status)
+                         .group_by(UploadTracking.project_id).all())
+    uploading = uploads("uploading")
+    to_upload = uploads("pending")
+
+    jobs, shared_jobs = {}, []
+    try:
+        for pid, kind in (db.query(PipelineJob.project_id, PipelineJob.kind)
+                            .filter(PipelineJob.status == "running")
+                            .distinct().all()):
+            if kind in ("process", "upload"):
+                continue
+            word = _JOB_WORDS.get(kind, (kind or "").replace("_", " "))
+            bucket = shared_jobs if pid is None else jobs.setdefault(pid, [])
+            if word not in bucket:
+                bucket.append(word)
+    except Exception:      # noqa: BLE001 — the panel must never 500
+        pass
+
+    # A project with no workers (quote posters) counts what waits for you
+    # in QUOTES — one decision covers a quote's White and Black — with the
+    # same helper its nav badge uses, so the panel and the badge agree.
+    from .. import quotes_view as QV
+    for p in projects:
+        if QV.is_quotes(p):
+            to_approve[p.id] = QV._current_quotes(
+                db, p, ProcessedImage.review_status == "pending")
+
+    out = []
+    for p in projects:
+        sourcing = P.project_has_sourcing(p)
+        out.append({
+            "id": p.id, "slug": p.slug, "name": p.name,
+            # The same two letters as the brand in the top bar (base.html
+            # `proj.name[:2]`), so the tag and the header match.
+            "tag": (p.name or p.slug or "?")[:2].upper(),
+            "active": bool(proj is not None and proj.id == p.id),
+            "sourcing": sourcing,
+            "prerendered": (p.processor or "") in P.PRERENDERED_PROCESSORS,
+            "painting": painting_server.get(p.id, 0),
+            "at_openai": at_openai.get(p.id, 0),
+            "to_paint": to_paint.get(p.id, 0),
+            "step1_off": bool(p.processor == "gpt" and not P.step1_open(db, p)),
+            "to_step2": max(0, step2_waiting.get(p.id, 0) - step2_out.get(p.id, 0)),
+            "to_approve": to_approve.get(p.id, 0),
+            "to_upload": to_upload.get(p.id, 0),
+            # What the WINDOWS MACHINE is doing for this project right now.
+            "node": {"uploading": uploading.get(p.id, 0),
+                     "painting": painting_node.get(p.id, 0),
+                     "jobs": jobs.get(p.id, [])},
+        })
+
+    # THE SERVER RENDERER (quote posters). Its own report, plus how old the
+    # report is from the FILE's clock — the renderer writes its time in its
+    # own container's zone, which the site cannot be sure of.
+    renderer = None
+    rp = next((p for p in projects
+               if (p.processor or "") in P.PRERENDERED_PROCESSORS), None)
+    if rp is not None:
+        from .. import quotes as Q
+        st = Q.runner_status()
+        age = None
+        try:
+            age = int(time.time() - (Q.QUOTES_DIR / "runner_status.json").stat().st_mtime)
+        except OSError:
+            pass
+        renderer = {"project": rp.slug, "age_s": age,
+                    **{k: st.get(k) for k in ("state", "current", "done", "total",
+                                              "ready", "needs_look", "failed",
+                                              "reason", "last_error", "at")}}
+    return {"projects": out, "shared_jobs": shared_jobs, "renderer": renderer}
 
 
 @router.get("/api/pulse")
@@ -275,15 +451,7 @@ def api_pulse(request: Request, admin: User = Depends(require_admin),
         # PAINTING AND UPLOADING ARE LEFT OUT ON PURPOSE. They already have
         # their own counts above, said in images rather than in jobs, which
         # is the more useful number — "3 painting" beats "1 paint job".
-        SAY = {
-            "listing_check":   "checking listings",
-            "listing_swap":    "swapping listing pictures (removed v289)",
-            "earnings_read":   "reading the money",
-            "profile_cleanup": "tidying a browser profile",
-            "test_download":   "running a download test",
-            "test_process":    "running a paint test",
-            "test_upload":     "running an upload test",
-        }
+        SAY = _JOB_WORDS     # module level: the sidebar panel says them per project too
         try:
             kinds = [k for (k,) in db.query(PipelineJob.kind)
                      .filter(PipelineJob.status == "running").distinct().all()]
@@ -488,6 +656,23 @@ def api_pulse(request: Request, admin: User = Depends(require_admin),
         today_line = (f"{saved_today} image(s) saved today · "
                       f"{processing_now} processing · {uploading_now} uploading")
 
+        # QUOTE POSTERS (no workers, 2026-12-08): the owner saw travel's
+        # worker stages on the quotes Home ("waiting to be claimed",
+        # greenlight, painting). A quote's own stages instead, from the one
+        # module every quotes screen counts with; the badges are only the
+        # ones that exist there (Approve Artwork, the Pipeline's attention).
+        from .. import quotes_view as QV
+        if QV.is_quotes(proj):
+            qc = QV.stage_counts(db, proj)
+            # Narrowed from the full dict above, never a second dict
+            # literal: preflight's check_every_badge_has_a_card reads the
+            # badge keys from the one literal.
+            badges = {k: v for k, v in badges.items() if k in ("review", "attention")}
+            badges["review"] = qc["waiting_review"]
+            strip = QV.home_strip(qc)
+            today_line = (f"{qc['imported']:,} quotes on the site · "
+                          f"{qc['uploading']} posters uploading now")
+
     # ── UNREAD CHAT, for the strip's red chip ───────────────────────────
     # The sidebar badge alone was missable twice over (2026-09-18 and
     # 2026-09-20), so the count also rides the pulse — the one reply every
@@ -505,7 +690,10 @@ def api_pulse(request: Request, admin: User = Depends(require_admin),
         "ok": True,
         "chat_unread": chat_unread,
         "scope": "project" if proj is not None else "master",
-        "project": ({"id": proj.id, "name": proj.name, "slug": proj.slug}
+        "project": ({"id": proj.id, "name": proj.name, "slug": proj.slug,
+                     # False for the quote posters: no workers, so the
+                     # screens leave out worker words (2026-12-08).
+                     "has_workers": P.project_has_sourcing(proj)}
                     if proj is not None else None),
         "last_worker_action": last_worker_action,
         # THE NUMBERS RAW, THE SENTENCE BUILT ON THE SCREEN.
@@ -556,7 +744,30 @@ def api_pulse(request: Request, admin: User = Depends(require_admin),
         "badges": badges,
         "strip": strip,
         "today_line": today_line,
+        # The sidebar status panel (pulse.js): the same facts split by
+        # project, the server renderer, and each machine's last check-in.
+        "panel": _pulse_panel_safe(db, proj, nodes, now),
     })
+
+
+def _pulse_panel_safe(db, proj, nodes, now):
+    """_pulse_projects, guarded: a fault in the panel's extra numbers must
+    never take the nav badges and alarms down with it (they ride the same
+    reply)."""
+    try:
+        panel = _pulse_projects(db, proj, [n.name for n in nodes])
+    except Exception:      # noqa: BLE001 — the pulse must never 500
+        import logging
+        logging.getLogger("uvicorn.error").exception("pulse panel")
+        db.rollback()
+        panel = {"projects": [], "shared_jobs": [], "renderer": None,
+                 "error": "the panel's numbers could not be read"}
+    panel["machines"] = [
+        {"name": n.name,
+         "seen_s": (int((now - n.last_seen_at).total_seconds())
+                    if n.last_seen_at else None)}
+        for n in nodes]
+    return panel
 
 
 @router.get("/api/slow_pages")
@@ -1118,8 +1329,23 @@ def master_page(
             "item_noun": proj.item_noun,
             "item_nouns": proj.item_noun_plural,
             "active_tab": "master",
+            # QUOTE POSTERS (2026-12-08): quote facts instead of worker
+            # columns, and the renderer's "N of M rendered" (no day count:
+            # the owner does not want one).
+            **_quotes_list_context(proj),
         },
     )
+
+
+def _quotes_list_context(proj) -> dict:
+    from .. import quotes_view as QV
+    if not QV.is_quotes(proj):
+        return {"quotes_mode": False}
+    from .. import quotes as Q
+    r = Q.runner_status()
+    return {"quotes_mode": True,
+            "quotes_rendered": int(r.get("done") or 0),
+            "quotes_total": int(r.get("total") or 0)}
 
 
 def _master_query(db: Session, q: str, status: str, content_type: str, needs_revision: int,
@@ -1172,9 +1398,16 @@ def api_master(
         .limit(page_size)
         .all()
     )
+    # The quote posters' columns (render version, review, upload), one
+    # batch of queries for the page (quotes_view.title_facts).
+    from .. import quotes_view as QV
+    here = current_project(request, admin, db)
+    facts = (QV.title_facts(db, here, [r.id for r in rows])
+             if QV.is_quotes(here) else None)
     return JSONResponse({
         "page": page, "page_size": page_size, "total": total,
         "pages": (total + page_size - 1) // page_size,
+        "quotes": facts is not None,
         "items": [
             {
                 "id": r.id, "external_id": r.external_id,
@@ -1186,6 +1419,7 @@ def api_master(
                 "skip_reason": r.skip_reason or "",
                 "started": t_started_str(r),
                 "description": (r.description or "")[:200],
+                **({"quote": facts.get(r.id, {})} if facts is not None else {}),
             }
             for r in rows
         ],
@@ -4675,6 +4909,9 @@ def peek_list(
     db: Session = Depends(get_db),
 ):
     """List of workers the admin can peek at."""
+    away = workers_page_elsewhere(request, admin, db)
+    if away is not None:
+        return away
     workers = (
         db.query(User)
           .filter(User.role == "worker", User.is_deleted == 0)
@@ -4702,6 +4939,9 @@ def peek_worker(
     inputs are disabled via a CSS overlay. The JS fetches state from the
     admin peek API instead of /api/state.
     """
+    away = workers_page_elsewhere(request, admin, db)
+    if away is not None:
+        return away
     worker = db.query(User).filter_by(username=username, role="worker").first()
     if not worker:
         raise HTTPException(404, "Worker not found.")
@@ -4747,6 +4987,9 @@ def admin_stats_page(
     one shows their full stats panel with the same chart + records the
     worker sees, plus admin-only flag rate + turnaround.
     """
+    away = workers_page_elsewhere(request, admin, db)
+    if away is not None:
+        return away
     workers = (
         db.query(User)
           .filter(User.role == "worker", User.is_deleted == 0)
@@ -4763,7 +5006,8 @@ def admin_stats_page(
          "workers": workers,
          # Offered as a FILTER, not applied. Even standing inside a project,
          # "how is this worker doing" is usually the whole-person question.
-         "projects": db.query(Project).order_by(Project.id.asc()).all(),
+         # Never a project with no workers (quote posters, 2026-12-08).
+         "projects": projects_with_workers(db),
          "selected_worker_id": worker_id},
     )
 
@@ -4798,7 +5042,8 @@ def admin_master_stats_page(
          "active_tab": "master_stats",
          "stats_scope": "master",
          "workers": workers,
-         "projects": db.query(Project).order_by(Project.id.asc()).all(),
+         # Never a project with no workers (quote posters, 2026-12-08).
+         "projects": projects_with_workers(db),
          "selected_worker_id": worker_id},
     )
 

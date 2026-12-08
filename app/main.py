@@ -230,6 +230,46 @@ async def attach_project_context(request: Request, call_next):
     return await call_next(request)
 
 
+# Redirects that CHANGE the project on purpose: they must land on whatever
+# the cookie they set now says, never on the project of the page they left.
+_PROJECT_SWITCH_PATHS = ("/admin/project/", "/admin/projects/exit",
+                         "/switch_project/", "/logout", "/login")
+
+
+@app.middleware("http")
+async def keep_project_on_redirect(request: Request, call_next):
+    """
+    A redirect keeps the page's project (2026-12-08, projects.PROJECT_HEADER).
+
+    A form posted from the quotes tab is answered with "go to /admin/master";
+    without this the browser follows that bare URL, the shared cookie decides,
+    and the tab lands in travel if travel was chosen last in another tab.
+    One place for every redirect in every router, so no route has to remember.
+    """
+    response = await call_next(request)
+    if not (300 <= response.status_code < 400):
+        return response
+    path = request.url.path
+    if path.startswith(_PROJECT_SWITCH_PATHS):
+        return response
+    from .projects import PROJECT_PARAM, page_project_slug
+    slug = page_project_slug(request)
+    loc = response.headers.get("location") or ""
+    if (not slug or not loc.startswith("/") or loc.startswith("//")
+            or loc.startswith("/static/") or loc.startswith(_PROJECT_SWITCH_PATHS)):
+        return response
+    from urllib.parse import quote, urlsplit, parse_qs
+    parts = urlsplit(loc)
+    if PROJECT_PARAM in parse_qs(parts.query):
+        return response
+    sep = "&" if parts.query else "?"
+    new = parts.path + (("?" + parts.query) if parts.query else "") \
+        + f"{sep}{PROJECT_PARAM}={quote(slug)}" \
+        + (("#" + parts.fragment) if parts.fragment else "")
+    response.headers["location"] = new
+    return response
+
+
 @app.on_event("startup")
 def on_startup():
     # Create any new tables, then add any new columns to existing ones.

@@ -35,8 +35,9 @@
     <div class="needs-you" data-home-cards>
       <div class="muted">Loading…</div>
     </div>
+    {% set _hctx = request.state.project_ctx if request and request.state.project_ctx else {} %}
     <p class="muted" data-home-clear hidden>Nothing is waiting on you right
-      now. New work from the team lands here as it arrives.</p>
+      now. {% if _hctx.get('has_sourcing', true) %}New work from the team lands here as it arrives.{% else %}New quotes land here as the renderer finishes them.{% endif %}</p>
   </div>
 </section>
 {% endblock %}

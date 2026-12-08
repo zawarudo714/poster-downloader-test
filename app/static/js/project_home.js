@@ -64,7 +64,16 @@
 
     // ── The needs-you cards ──────────────────────────────────────────
     var b = d.badges || {};
-    var cards = CARDS.filter(function (c) { return (b[c.key] || 0) > 0; });
+    // A project with no workers (quote posters, 2026-12-08) approves
+    // finished QUOTES, not painted artwork: said in its own words.
+    var noWorkers = !!(d.project && d.project.has_workers === false);
+    var cards = CARDS.filter(function (c) { return (b[c.key] || 0) > 0; })
+      .map(function (c) {
+        return (noWorkers && c.key === 'review')
+          ? Object.assign({}, c, { label: 'quotes to approve',
+                                   hint: 'Look at what the renderer made' })
+          : c;
+      });
     cardsEl.innerHTML = cards.map(function (c) {
       return '<a class="needs-card" href="' + esc(c.href) + '">'
         + '<span class="needs-n mono">' + b[c.key] + '</span>'

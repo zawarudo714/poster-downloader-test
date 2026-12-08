@@ -104,10 +104,10 @@
   }
 
   function draw(key, config) {
-    if (charts[key]) charts[key].destroy();
     const canvas = root.querySelector(`[data-usage-chart="${key}"]`);
     config.plugins = [markerPlugin];
-    charts[key] = new window.Chart(canvas, config);
+    // In place on the 5-minute refresh (live_chart.js, 2026-12-08).
+    charts[key] = window.PDChart.draw(charts[key], canvas, config);
   }
 
   const pct = (v) => (v == null ? '—' : Math.round(v * 100) + '%');

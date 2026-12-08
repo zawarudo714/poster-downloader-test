@@ -57,7 +57,9 @@
     {% if search_mode == 'inpage' %}
     <button class="pipe-tab"        data-section="search"     role="tab">IMAGE SEARCH</button>
     {% endif %}
-    <button class="pipe-tab"        data-section="processing" role="tab">PROCESSING</button>
+    {# Quote posters: nothing is processed here; the tab holds the storage
+       panels only, so it is named for them (2026-12-08). #}
+    <button class="pipe-tab"        data-section="processing" role="tab">{% if quotes_mode %}REVIEW &amp; STORAGE{% else %}PROCESSING{% endif %}</button>
     <button class="pipe-tab"        data-section="upload"     role="tab">UPLOAD</button>
     <button class="pipe-tab"        data-section="test"       role="tab">TEST &amp; DEBUG</button>
     {% endif %}
@@ -82,7 +84,27 @@
       </div>
     </section>
 
-    <section class="panel">
+    {# ── QUOTE POSTERS (2026-12-08) ──────────────────────────────────
+       The renderer, every stage of a quote, the upload account and the
+       release guard: what is TRUE for a project with no workers. Filled by
+       admin_quotes_pipeline.js from /admin/pipeline/api/quotes. Travel's
+       funnel (claimed, greenlight, painting) is hidden there, not removed,
+       so admin_pipeline.js still finds every hook it fills. #}
+    {% if quotes_mode %}
+    <section class="panel" data-quotes-pipeline>
+      <div class="panel-head">
+        <span>QUOTE POSTERS — WHERE EVERYTHING STANDS
+          {{ info("The quote renderer makes every quote on this server, the site imports each finished quote as a White and a Black poster, you approve them on Approve Artwork, and the upload machine puts approved pairs on the marketplace. Uploads start only when at least the number set in Settings, UPLOAD, 'Quotes: start uploading at', of whole quotes are approved and waiting.") }}
+        </span>
+        <button type="button" class="btn btn-ghost btn-tiny" data-action="quotes-refresh">REFRESH</button>
+      </div>
+      <div class="panel-body" data-quotes-state>
+        <div class="muted">Loading…</div>
+      </div>
+    </section>
+    {% endif %}
+
+    <section class="panel" {% if quotes_mode %}hidden{% endif %}>
       <div class="panel-head">
         <span>PIPELINE FUNNEL
           {{ info("Live " ~ noun ~ " counts at each stage. 'Awaiting greenlight' is completed work not yet approved for processing — that's your actionable backlog. Click any stage to see the titles in it.") }}
@@ -158,7 +180,7 @@
           {{ info("Batch runs and diagnostics. Click a job to tail its live log in the console below.") }}
         </span>
         <span class="filter-row" style="gap:6px">
-          <button type="button" class="btn btn-ghost btn-tiny" data-action="run-process">RUN PROCESS NOW</button>
+          {% if not quotes_mode %}<button type="button" class="btn btn-ghost btn-tiny" data-action="run-process">RUN PROCESS NOW</button>{% endif %}
           <button type="button" class="btn btn-ghost btn-tiny" data-action="run-upload">RUN UPLOAD NOW</button>
           {#
             Stops new work being handed out while letting anything already
@@ -586,6 +608,26 @@
 
     {% endif %}
 
+    {# The quote posters' review batch size (owner, 2026-12-08: he could
+       not find it; travel's copy sits in the GPT panel, hidden here). The
+       same box is on Approve Artwork's start screen. #}
+    {% if quotes_mode %}
+    <section class="panel">
+      <div class="panel-head">
+        <span>APPROVE ARTWORK
+          {{ info("How Approve Artwork hands you the quotes waiting for review.") }}
+        </span>
+      </div>
+      <div class="panel-body">
+        <div class="settings-grid" data-settings-group="review"></div>
+        <div class="filter-row" style="margin-top:12px">
+          <button type="button" class="btn btn-accent" data-action="save-settings" data-group="review">SAVE REVIEW SETTINGS</button>
+          <span class="muted mono" data-settings-status="review"></span>
+        </div>
+      </div>
+    </section>
+    {% endif %}
+
     <section class="panel">
       <div class="panel-head">
         <span>STORAGE
@@ -784,7 +826,9 @@
         <p class="muted" style="margin-top:8px">Find an image id in the Title Browser under Greenlight, or under Needs Attention.</p>
       </div>
     </section>
-    {% else %}
+    {# Paid AI generation: GPT projects only (was `else`, which also showed
+       it to the quote posters, 2026-12-08). #}
+    {% elif proc == 'gpt' %}
     <section class="panel">
       <div class="panel-head">
         <span>1 · TEST IMAGE GENERATION
@@ -809,7 +853,7 @@
 
     <section class="panel">
       <div class="panel-head">
-        <span>{{ '2' if proc == 'gpt' else '3' }} · TEST UPLOAD
+        <span>{{ '2' if proc == 'gpt' else ('3' if proc == 'photoshop' else '1') }} · TEST UPLOAD
           {{ info("Walks one processed image through login → upload page → file input → form fill → submit, logging each phase separately so you can see precisely which selector or timing failed. THIS PUBLISHES A REAL LISTING on the marketplace. This site does not record it, so when that picture's normal upload runs it is listed a second time: delete the test listing on the marketplace afterwards.") }}
         </span>
       </div>
@@ -1007,5 +1051,7 @@
 
 {% block scripts %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0"></script>
+<script src="/static/js/live_chart.js?v={{ app_version }}"></script>
 <script src="/static/js/admin_pipeline.js?v={{ app_version }}"></script>
+{% if quotes_mode %}<script src="/static/js/admin_quotes_pipeline.js?v={{ app_version }}"></script>{% endif %}
 {% endblock %}

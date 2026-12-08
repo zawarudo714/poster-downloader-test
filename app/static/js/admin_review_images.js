@@ -121,6 +121,9 @@
       if (reEl) reEl.textContent = d.reedits || 0;
       const totalImgs = (d.dates || []).reduce((n, r2) => n + (r2.images || 0), 0);
       batchSize = Number(d.batch_size || 0);
+      // The quotes start screen's own batch-size box (2026-12-08).
+      const bsEl = $('[data-review-batch-size]');
+      if (bsEl && document.activeElement !== bsEl) bsEl.value = batchSize;
       // Relabel the big button to say what pressing it will actually load.
       // (This REPLACES the button's contents, so the template's count span
       // only exists for the instant before this first runs — do not also
@@ -2189,6 +2192,27 @@
       case 'review-all':
         await openRange('', '', 'pending');
         break;
+      case 'review-batch-save': {
+        // Saved for THIS project only, the same scope the Settings page
+        // saves at (admin_pipeline.js saveGroup).
+        const bsEl = $('[data-review-batch-size]');
+        const st = $('[data-review-batch-status]');
+        const v = Math.max(0, Math.floor(Number(bsEl && bsEl.value)));
+        if (!Number.isFinite(v)) { if (st) st.textContent = 'Type a whole number.'; break; }
+        try {
+          const r = await fetch('/admin/pipeline/api/settings', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ settings: { review_batch_size: v }, scope: 'project' }),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(d.detail || r.status);
+          if (st) st.textContent = v ? `Saved: ${v} quotes per batch.` : 'Saved: every quote waiting at once.';
+          await loadDates();
+        } catch (e) {
+          if (st) st.textContent = 'Not saved: ' + e.message;
+        }
+        break;
+      }
       case 'review-start':
         await openRange(startEl.value, endEl.value, 'pending');
         break;

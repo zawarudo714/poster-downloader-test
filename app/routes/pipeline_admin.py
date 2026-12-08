@@ -39,7 +39,7 @@ from typing import Optional
 from fastapi import (
     APIRouter, Body, Depends, File, Form, HTTPException, Query, Request, UploadFile,
 )
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from sqlalchemy import and_, case, func, or_
 from sqlalchemy.orm import Session
 
@@ -91,6 +91,13 @@ def _pipeline_shell(request, admin, db, *, page_mode, active_tab,
     # those to it is worse than clutter, it implies settings that do nothing.
     from ..routes.admin import current_project
     project = current_project(request, admin, db)
+    # QUOTE POSTERS (no workers, 2026-12-08): the same page in "quotes mode"
+    # shows the renderer and the quote stages and hides travel's machinery
+    # (funnel, greenlight, painting, Photoshop). Greenlight does not exist
+    # there, so its door goes to the quotes Pipeline instead.
+    quotes_mode = not P.project_has_sourcing(project)
+    if quotes_mode and page_mode == "greenlight":
+        return RedirectResponse(url="/admin/pipeline", status_code=303)
 
     if default_section == "_settings_first":
         # The settings door opens on the first settings tab this project
@@ -111,6 +118,7 @@ def _pipeline_shell(request, admin, db, *, page_mode, active_tab,
          # settings that would do nothing — the same reasoning as the
          # processor panels below it.
          "search_mode": project.search_mode,
+         "quotes_mode": quotes_mode,
          "has_review_gate": bool(project.has_review_gate),
          "item_noun": project.item_noun,
          "item_nouns": project.item_noun_plural},
@@ -285,10 +293,15 @@ def api_overview(
             "online": bool(node.last_seen_at and node.last_seen_at > stale_after),
         })
 
+    quotes_mode = not P.project_has_sourcing(project)
+    jobs_q = db.query(PipelineJob)
+    if quotes_mode:
+        # The quote posters' page lists ITS OWN jobs (its upload runs), not
+        # travel's listing checks and paint tests (2026-12-08).
+        jobs_q = jobs_q.filter(PipelineJob.project_id == project.id)
     jobs = [
         _job_summary(j) for j in
-        db.query(PipelineJob)
-          .order_by(PipelineJob.created_at.desc())
+        jobs_q.order_by(PipelineJob.created_at.desc())
           .limit(15)
           .all()
     ]
@@ -393,8 +406,67 @@ def api_overview(
         "keep_wait_min": P.get_setting(db, "keep_wait_min", project=project),
         # Whether this project is running, draining or halted, plus why.
         "run_mode": P.run_mode_state(db, project),
-        "history": P.upload_history(db, days=30),
+        "history": (_project_upload_history(db, project) if quotes_mode
+                    else P.upload_history(db, days=30)),
         "today": local_today().isoformat(),
+    })
+
+
+def _project_upload_history(db: Session, project) -> list:
+    """The 30-day upload chart for ONE project's own accounts (quotes mode):
+    travel's uploads are not the quote posters' (2026-12-08)."""
+    days: dict = {}
+    for account in P.accounts_for_project(db, project.id):
+        for row in P.upload_history(db, days=30, account_id=account.id):
+            key = row.get("date")
+            if key in days:
+                days[key]["count"] = days[key].get("count", 0) + row.get("count", 0)
+            else:
+                days[key] = dict(row)
+    if not days:
+        return [dict(r, count=0) for r in P.upload_history(db, days=30, account_id=-1)]
+    return [days[k] for k in sorted(days)]
+
+
+@router.get("/api/quotes")
+def api_quotes(
+    request: Request,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """
+    The quote posters' Pipeline panel (2026-12-08): what the renderer is
+    doing, every stage of a quote, the upload account(s) and the release
+    guard. Counted by app/quotes_view.py, the one module Home and the Title
+    List count with too. 404 for a project with workers (travel).
+    """
+    from .. import quotes as Q, quotes_view as QV
+    project = _project(request, admin, db)
+    if not QV.is_quotes(project):
+        raise HTTPException(404, "This project is not a quote project.")
+    c = QV.stage_counts(db, project)
+    try:
+        minimum = int(P.get_setting(db, "quotes_min_release", project=project) or 1)
+    except (TypeError, ValueError):
+        minimum = 1
+    accounts = []
+    for a in P.accounts_for_project(db, project.id):
+        quota = P.account_quota(db, a)
+        accounts.append({
+            "name": a.name, "enabled": bool(a.is_enabled),
+            "available": P.account_is_available(a),
+            "used": quota["used"], "limit": quota["limit"],
+            "whole_quotes_waiting": P.quotes_waiting_to_release(db, a.id, project),
+            "released": P.release_guard_open(db, a.id, project),
+        })
+    return JSONResponse({
+        "ok": True,
+        "project": {"slug": project.slug, "name": project.name},
+        "runner": c.pop("runner"),
+        "stages": c,
+        "release_min": minimum,
+        "accounts": accounts,
+        "storage_problem": Q.storage_problem(db, project),
     })
 
 
@@ -933,7 +1005,22 @@ def api_get_settings(
         "defaults": P.DEFAULTS,
         "overrides": overrides,
         "script_version": P.script_version(db, project=project),
+        # Whose Storage Box sign-in is REALLY used: a project with no host
+        # of its own uses travel's (storage_remote._settings). The panel
+        # read NOT SET for the quote posters while every file went to
+        # travel's box (owner, 2026-12-08).
+        "storage_sign_in": _storage_sign_in(db, project),
+        # The quote posters' Settings hide what does nothing there.
+        "quotes_mode": not P.project_has_sourcing(project),
     })
+
+
+def _storage_sign_in(db: Session, project) -> dict:
+    from ..storage_remote import sign_in_source
+    try:
+        return sign_in_source(db, project)
+    except Exception as e:                      # noqa: BLE001 — never 500 the settings
+        return {"source": "unknown", "error": str(e)}
 
 
 @router.post("/api/settings")

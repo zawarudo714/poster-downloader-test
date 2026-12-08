@@ -283,8 +283,16 @@ ok(not got["items"], "release guard: 3 quotes < 5, nothing is released")
 P.set_setting(db, "quotes_min_release", 3, project=proj, by="t"); db.commit()
 got = P.claim_upload_batch(db, node="n"); db.commit()
 names = [Path(i["storage_path"]).name for i in got["items"]]
-ok(names == ["1-white.jpg", "2-black.jpg", "3-white.jpg", "2-white.jpg", "3-black.jpg", "1-black.jpg"],
-   f"claim order follows upload_seq: {names}")
+# Quote 4 is not approved, so upload_seq alone would put 3-white then 2-white side by side (the gap the owner
+# was told about, 2026-12-08); the claim re-picks so colours always take turns.
+ok(names == ["1-white.jpg", "2-black.jpg", "3-white.jpg", "3-black.jpg", "2-white.jpg", "1-black.jpg"],
+   f"claim order: upload_seq, colours always taking turns: {names}")
+ok(all(a.split("-")[1] != b.split("-")[1] for a, b in zip(names, names[1:])), "no two of one colour touch")
+from types import SimpleNamespace as _NS  # noqa: E402
+_fake = [(None, _NS(master_title_id=-1, variant=v), None, None) for v in ("W", "W", "W", "B", "B")]
+_got = [r[1].variant for r in Q.alternate_colours(db, _fake, acct.id, proj)]
+ok(_got[:4] == ["W", "B", "W", "B"] or _got[:4] == ["B", "W", "B", "W"],
+   f"with a run of one colour waiting, the other colour is picked between them: {_got}")
 item = got["items"][0]
 ok(item["remote_title"] == "Frank Zappa - So Many Books Quote Poster #W",
    f"title is faa_title + ' #W': {item['remote_title']!r}")
@@ -300,9 +308,53 @@ ok(len(rt) <= 100 and rt.endswith(" #B"), f"a 200-character title keeps ' #B' in
 
 node = M.WorkerNode(name="n", token_hash="x", capabilities="process,upload")
 db.add(node); db.flush()
+# Never the real S: drive: it holds real quote files with these same names since 2026-12-08, and the route then
+# served the real file instead of this test's (the test went red on this PC).
+P.set_setting(db, "storage_root", str(_TMP / "no-mount"), project=proj, by="t"); db.commit()
 resp = API.download_processed(item["tracking_id"], part="text", node=node, db=db)
 ok(resp.media_type == "image/png" and resp.body[:4] == b"\x89PNG",
    "/upload/image/{id}?part=text returns the -text.png from the Storage Box")
+
+# ── ENGINE PACKAGE CHANGES: listing.csv, brand paragraph, takedown.csv ───
+import csv as _csv  # noqa: E402
+with open(QD / "listing.csv", "w", encoding="utf-8", newline="") as f:
+    _w = _csv.writer(f)
+    _w.writerow(["number", "quote_id", "id", "colourway", "title", "description", "brand_line"])
+    _w.writerow([2, 102, TITLES[2][0], "white", "Albert Einstein Quote - New Title", "Line one.\n\nLine two.",
+                 "Part of the {brand} collection."])
+Q.import_ready(db, base=QD)
+t2 = db.query(M.MasterTitle).filter_by(project_id=proj.id, external_id=2).one()
+p2w = db.query(M.SavedPoster).filter_by(master_title_id=t2.id, variant="W").one()
+ok(t2.marketplace_title == "Albert Einstein Quote - New Title", "listing.csv retitles a finished quote")
+ok(p2w.description == "Line one.\n\nLine two.", "listing.csv replaces the description, blank line kept")
+ok(P.render_description(db, t2, project=proj, poster=p2w) == "Line one.\n\nLine two.",
+   "no brand name set: the description alone")
+P.set_setting(db, "quotes_brand", "Quiet Words", project=proj, by="t"); db.commit()
+ok(P.render_description(db, t2, project=proj, poster=p2w)
+   == "Line one.\n\nLine two.\n\nPart of the Quiet Words collection.",
+   "brand name set: the brand paragraph under a blank line")
+ok(P.render_remote_title(db, t2, p2w, 0, project=proj).startswith("Albert Einstein Quote - New Title"),
+   "the upload title uses the new shop title")
+p2w.description = "edited"; db.commit()
+Q.import_ready(db, base=QD)
+ok(p2w.description == "edited", "an unchanged listing.csv is not applied again")
+P.set_setting(db, "quotes_brand", "", project=proj, by="t"); db.commit()
+t4 = db.query(M.MasterTitle).filter_by(project_id=proj.id, external_id=4).one()
+p4 = db.query(M.SavedPoster).filter_by(master_title_id=t4.id).all()
+with open(QD / "takedown.csv", "w", encoding="utf-8", newline="") as f:
+    _w = _csv.writer(f)
+    _w.writerow(["quote_id", "number", "why", "package"])
+    _w.writerow([104, 4, "near-duplicate (test)", "x"])
+    _w.writerow([999, "", "never rendered here (test)", "x"])
+got = Q.import_ready(db, base=QD)
+db.expire_all()
+ok(all(p.pipeline_status == "unusable" for p in p4), f"takedown.csv drops both colours of quote 4 ({got.get('catalogue')})")
+ok(all(t.status != "pending" for p in p4 for t in db.query(M.UploadTracking).filter_by(saved_poster_id=p.id)),
+   "its queued uploads are skipped, never sent")
+ok(db.query(M.ProcessedImage).filter(M.ProcessedImage.saved_poster_id.in_([p.id for p in p4]),
+                                     M.ProcessedImage.is_current == 1,
+                                     M.ProcessedImage.review_status != "unusable").count() == 0,
+   "it leaves Approve Artwork")
 
 # ── DIAGNOSTICS ─────────────────────────────────────────────────────────
 scope = D.Scope(db, proj.id)

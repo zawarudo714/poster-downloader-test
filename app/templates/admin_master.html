@@ -7,6 +7,10 @@
 {% block content %}
 <div class="admin-grid">
 
+  {# QUOTE POSTERS (2026-12-08): the renderer adds the quotes, so there is
+     nothing to import by hand, no worker statuses to set and no CLEAR ALL;
+     the list shows each quote's render version, review and upload state. #}
+  {% if not quotes_mode %}
   <section class="panel">
     <div class="panel-head">
       <span>IMPORT FROM CSV / XLSX {{ info("Import runs in the background — the page polls for progress. Replace mode wipes all existing rows first; otherwise rows append.") }}</span>
@@ -33,14 +37,17 @@
       </details>
     </div>
   </section>
+  {% endif %}
 
   <section class="panel">
-    <div class="panel-head"><span>TITLE LIST</span></div>
+    <div class="panel-head"><span>TITLE LIST</span>
+      {% if quotes_mode %}<span class="muted mono" data-quotes-progress>{% if quotes_total %}{{ "{:,}".format(quotes_rendered) }} of {{ "{:,}".format(quotes_total) }} rendered{% else %}{{ "{:,}".format(quotes_rendered) }} rendered{% endif %}</span>{% endif %}
+    </div>
     <div class="panel-body">
 
       <div class="filter-row">
         <input type="search" id="ms-q" value="{{ q }}" placeholder="Search title…" class="filter-input">
-        <select id="ms-status" class="filter-input">
+        <select id="ms-status" class="filter-input" {% if quotes_mode %}hidden{% endif %}>
           <option value="" {% if not status %}selected{% endif %}>All statuses</option>
           <option value="pending" {% if status=='pending' %}selected{% endif %}>Pending</option>
           <option value="in_progress" {% if status=='in_progress' %}selected{% endif %}>In progress</option>
@@ -61,16 +68,16 @@
           <option value="movie" {% if content_type=='movie' %}selected{% endif %}>Movie</option>
           <option value="tvSeries" {% if content_type=='tvSeries' %}selected{% endif %}>TV Series</option>
         </select>
-        <label class="toggle-label">
+        <label class="toggle-label" {% if quotes_mode %}hidden{% endif %}>
           <input type="checkbox" id="ms-flag" {% if needs_revision %}checked{% endif %}>
           Needs revision only
         </label>
         <input type="number" id="ms-jump" min="1" placeholder="Jump page…" class="filter-input filter-input-narrow">
         <button class="btn btn-ghost" id="ms-jump-btn">GO</button>
-        <button class="btn btn-error" id="ms-clear-all" title="Remove every title from the list">CLEAR&nbsp;ALL</button>
+        <button class="btn btn-error" id="ms-clear-all" title="Remove every title from the list" {% if quotes_mode %}hidden{% endif %}>CLEAR&nbsp;ALL</button>
       </div>
 
-      <div class="select-bar">
+      <div class="select-bar" {% if quotes_mode %}hidden{% endif %}>
         <span class="select-count mono"><span id="ms-selected">0</span> selected</span>
         <select id="ms-bulk-status" class="filter-input">
           <option value="">Bulk status…</option>
@@ -84,8 +91,14 @@
       </div>
 
       <div class="master-table-wrap">
-        <table class="master-table{% if not has_year %} no-year{% endif %}{% if not has_content_type %} no-type{% endif %}">
+        <table class="master-table{% if not has_year %} no-year{% endif %}{% if not has_content_type %} no-type{% endif %}" {% if quotes_mode %}data-quotes{% endif %}>
           <thead>
+            {% if quotes_mode %}
+            <tr>
+              {# ms-cb-all stays (hidden) so admin_master.js finds every hook. #}
+              <th>#<input type="checkbox" id="ms-cb-all" hidden></th><th>Title</th><th>Render</th><th>Review</th><th>Upload</th>
+            </tr>
+            {% else %}
             <tr>
               <th class="col-cb"><input type="checkbox" id="ms-cb-all" title="Select page"></th>
               <th>#</th>
@@ -94,6 +107,7 @@
               <th class="col-year">Year</th>
               <th>Status</th><th>Claimed</th><th>Started</th><th>Set status</th>
             </tr>
+            {% endif %}
           </thead>
           <tbody id="ms-body"><tr><td colspan="9" class="loading">Loading…</td></tr></tbody>
         </table>

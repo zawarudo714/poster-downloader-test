@@ -41,11 +41,33 @@
       currentRows.forEach((row, i) => body.appendChild(rowToTr(row, i)));
     }
     $('ms-page-info').textContent = `page ${page} / ${pages || 1}`;
-    $('ms-total').textContent = total + ' rows';
+    $('ms-total').textContent = total + (QUOTES ? ' quotes' : ' rows');
     updateSelectionUI();
   }
 
+  // QUOTE POSTERS (2026-12-08): the template marks the table data-quotes;
+  // a row says the quote's facts (render version, review, upload), never
+  // the worker words (claimed, started, set status).
+  const QUOTES = !!document.querySelector('.master-table[data-quotes]');
+
+  function quoteRowToTr(row) {
+    const tr = document.createElement('tr');
+    tr.dataset.id = row.id;
+    const f = row.quote || {};
+    tr.innerHTML = `
+      <td class="col-num mono">${row.external_id ?? '–'}</td>
+      <td class="col-title"></td>
+      <td class="mono"></td><td></td><td></td>`;
+    const cells = tr.querySelectorAll('td');
+    cells[1].textContent = row.title;
+    cells[2].textContent = f.version || '';
+    cells[3].textContent = f.review || 'not imported yet';
+    cells[4].textContent = f.upload || '';
+    return tr;
+  }
+
   function rowToTr(row, idx) {
+    if (QUOTES) return quoteRowToTr(row);
     const tr = document.createElement('tr');
     tr.dataset.id = row.id;
     tr.dataset.idx = idx;

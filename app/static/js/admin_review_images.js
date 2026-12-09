@@ -2056,6 +2056,7 @@
           ${m === 'rerun' && avoidOpen === i ? avoidPanelHtml(t) : ''}
         </figure>`;
     }).join('');
+    placeAvoid();
     $('[data-quotes-page]').textContent = `page ${page + 1} of ${pageCount()}`;
     document.querySelectorAll('[data-action="quotes-mode"]').forEach((b) => {
       b.setAttribute('aria-pressed', String(b.dataset.mode === tickMode));
@@ -2261,7 +2262,10 @@
       html += `<div class="avoid-sec">This ${PD.noun} uses</div>`;
       look.parts.forEach((p) => {
         shown.add(p.token);
-        html += tickRow(p.token, `${p.part}: ${p.name}`, on.has(p.token));
+        // The menu's wording wins: a poster made before a label changed keeps
+        // the old words in its stored look_parts (engine note, 2026-12-09).
+        const now = (avoidMenu || []).find((x) => x.token === p.token);
+        html += tickRow(p.token, `${p.part}: ${now ? now.name : p.name}`, on.has(p.token));
       });
     }
     const older = [...on].filter((tok) => !shown.has(tok));
@@ -2282,6 +2286,19 @@
     }
     return `<div class="avoid-panel" data-avoid-panel>${head}<div class="avoid-list">${html}</div>${foot}</div>`;
   }
+  // Beside the poster, not over it (owner, 2026-12-09), on the side with room;
+  // over the card only when neither side has room.
+  function placeAvoid() {
+    const panel = document.querySelector('[data-avoid-panel]');
+    const card = panel && panel.closest('[data-quote-card]');
+    if (!card) return;
+    const r = card.getBoundingClientRect();
+    const grid = card.parentElement.getBoundingClientRect();
+    const need = panel.offsetWidth + 10;
+    const right = document.documentElement.clientWidth - r.right;
+    const left = r.left - grid.left;
+    panel.dataset.side = right >= need ? 'right' : left >= need ? 'left' : 'over';
+  }
   function refreshAvoid() {
     const i = avoidOpen;
     const card = i === null ? null : document.querySelector(`[data-quote-card="${i}"]`);
@@ -2291,6 +2308,7 @@
       panel.outerHTML = avoidPanelHtml(titles[i]);
       const list = card.querySelector('.avoid-list');
       if (list) list.scrollTop = keep;
+      placeAvoid();
     }
   }
   async function openAvoid(i) {

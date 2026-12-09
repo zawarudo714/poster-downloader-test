@@ -89,6 +89,22 @@ html = S.avoidPanelHtml(t);
 ok(html.includes('data-avoid-token="ink:red"') && (html.match(/data-avoid-token="group:highlight"/g) || []).length === 1,
    'MORE lists the rest of the engine menu, nothing twice');
 
+ok(html.includes('Key word: Highlighted<') || /Key word: Highlighted\s*<\/label>/.test(html),
+   "a part's words come from the engine's current menu (v327: old posters keep old labels)");
+
+// ── beside the poster, on the side with room (v327) ──────────────────────
+function side(cardLeft, cardRight, pageWidth, gridLeft) {
+  const panel = { offsetWidth: 320, dataset: {}, closest: () => card };
+  const card = { getBoundingClientRect: () => ({ left: cardLeft, right: cardRight }),
+                 parentElement: { getBoundingClientRect: () => ({ left: gridLeft }) } };
+  const doc = { querySelector: () => panel, documentElement: { clientWidth: pageWidth } };
+  new Function('document', `${lift('placeAvoid')}; placeAvoid();`)(doc);
+  return panel.dataset.side;
+}
+ok(side(200, 460, 1400, 190) === 'right', 'room on the right: the box goes right of the poster');
+ok(side(900, 1160, 1200, 190) === 'left', 'last column: the box goes left of the poster');
+ok(side(200, 460, 600, 190) === 'over', 'no room either side: over the card, as before');
+
 // ── ticks ────────────────────────────────────────────────────────────────
 const before = S.saves;
 S.tickAvoid(t, 'treatment:hero', true);

@@ -1569,7 +1569,9 @@ delete it there by hand.
 
 ## 132. APPROVE PAGE: DISLIKES ON A RE-RENDER — v326
 
-- In RE-RENDER mode, click a poster. A box opens over it: "What don't you like?", listing what this poster is made of in plain words (for example "Key word: Highlighted or enlarged key word").
+Clicked live by Claude on 2026-12-09, without saving: the box opens on a new mark, it lists 8 parts that match the poster, a tick reaches both colours, MORE and LESS work, Esc, Enter and DONE all close it, DISLIKES (1) reopens it with the tick kept, and unmarking clears it. No console errors and no save was sent. **What is left for the owner:** the SAVE step, and the two after it (the new version and the no-look-left case).
+
+- In RE-RENDER mode, click a poster. A box opens beside it (since v327; on the side with room): "What don't you like?", listing what this poster is made of in plain words (for example "Key word: Highlighted or enlarged key word").
 - Tick what you dislike and press DONE (or Esc / Enter). The card's button now says DISLIKES (1). It reopens the box.
 - MORE lists everything else the engine can avoid. Ticking nothing is fine: it is a normal re-render.
 - SAVE. When the new version arrives, it has none of the ticked things. Re-render it again: the box shows the old ticks already ticked under "Already avoided on this quote".

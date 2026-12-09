@@ -1,14 +1,18 @@
 """
-Behaviour test: the daily upload limit counts the LAST 24 HOURS, and the
-node stops a run when FineArtAmerica logs the account out or after three
-failures in a row (v293).
+Behaviour test: the daily upload limit counts uploads since MIDNIGHT
+NAIROBI (v331, DECIDED 2026-12-09; v293-v330 it counted the last 24
+hours), and the node stops a run when FineArtAmerica logs the account out
+or after three failures in a row (v293).
 
-MEASURED 2026-11-05: the limit counted a calendar day in Nairobi time
-against upload times stored in UTC, so from 00:00 to 03:00 Nairobi it
-counted nothing. 100 pictures went up in the morning, 101 more just after
+MEASURED 2026-11-05: the old calendar-day count compared the Nairobi date
+with upload times stored in UTC, so from 00:00 to 03:00 Nairobi it counted
+nothing. 100 pictures went up in the morning, 101 more just after
 midnight, and FineArtAmerica logged the account out ("Error Code: 2404").
 The node then kept going and 117 more pictures failed on the logged-out
-form.
+form. The v331 count converts midnight to UTC; the checks below replay
+that night so the old mistake cannot come back.
+
+(The file keeps its old name so the lists that run it stay right.)
 
 Builds a throw-away SQLite database in a temp folder, so it never touches
 poster.db. Never talks to a marketplace. Run from the repo root:
@@ -22,6 +26,7 @@ from pathlib import Path
 
 _TMP = tempfile.mkdtemp(prefix="pd_limit24_")
 os.environ["WORKSPACE_DIR"] = os.path.join(_TMP, "ws")
+os.environ["APP_TZ"] = "Africa/Nairobi"     # as on the server (docker-compose)
 os.environ["DATABASE_URL"] = "sqlite:///" + os.path.join(_TMP, "t.db").replace("\\", "/")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -76,36 +81,51 @@ db.commit()
 
 q = P.account_quota(db, acc, now=datetime(2026, 11, 4, 22, 0))
 ok(q["used"] == 100 and q["remaining"] == 0,
-   f"an hour after 100 uploads, nothing is left ({q})")
+   f"100 uploaded just after midnight Nairobi are all counted that day ({q})")
 q = P.account_quota(db, acc, now=datetime(2026, 11, 5, 20, 59))
-ok(q["remaining"] == 0, f"23 hours later, still nothing is left ({q})")
-q = P.account_quota(db, acc, now=datetime(2026, 11, 5, 21, 10))
-ok(0 < q["remaining"] < 100,
-   f"24 hours after the first ones, those come back one by one ({q})")
-q = P.account_quota(db, acc, now=datetime(2026, 11, 6, 0, 0))
+ok(q["remaining"] == 0, f"23:59 Nairobi the same day, still nothing is left ({q})")
+q = P.account_quota(db, acc, now=datetime(2026, 11, 5, 21, 0))
 ok(q["used"] == 0 and q["remaining"] == 100,
-   f"uploads older than 24 hours are not counted ({q})")
+   f"at midnight Nairobi a new day starts with the full 100 ({q})")
+rows[0].uploaded_at = datetime(2026, 11, 4, 20, 59)    # 23:59 Nairobi, 4 Nov
+db.commit()
+q = P.account_quota(db, acc, now=datetime(2026, 11, 4, 22, 0))
+ok(q["used"] == 99, f"an upload at 23:59 Nairobi counts for the day before ({q})")
+rows[0].uploaded_at = night
+db.commit()
 
-# The claim hands out nothing while the last 24 hours are full.
+# The owner's case, 2026-12-09: 95 went up on 8 Dec from 14:00 to 21:36
+# Nairobi and 5 on 9 Dec from 10:04. The rolling 24 hours held 9 Dec at 5.
+for i, r in enumerate(rows):
+    r.uploaded_at = (datetime(2026, 12, 8, 11, 0) + timedelta(minutes=4 * i) if i < 95
+                     else datetime(2026, 12, 9, 7, 4) + timedelta(minutes=3 * (i - 95)))
+db.commit()
+q = P.account_quota(db, acc, now=datetime(2026, 12, 9, 8, 30))
+ok(q["used"] == 5 and q["remaining"] == 95,
+   f"9 Dec 11:30 Nairobi: only that morning's 5 count, 95 may go ({q})")
+
+# The claim hands out nothing while today is full.
 for _ in range(5):
     poster("pending")
 db.commit()
-recent = datetime.utcnow() - timedelta(hours=1)
+from app.timeutil import local_today, utc_start_of_local_day
+day_start = utc_start_of_local_day(local_today())
+recent = day_start + (datetime.utcnow() - day_start) / 2
 for r in rows:
     r.uploaded_at = recent
 db.commit()
 claim = P.claim_upload_batch(db, node="n")
 db.commit()
 ok(not claim.get("items"),
-   f"the claim hands out nothing after 100 in the last 24 hours "
+   f"the claim hands out nothing after 100 since midnight Nairobi "
    f"({len(claim.get('items') or [])} handed out)")
 for r in rows:
-    r.uploaded_at = datetime.utcnow() - timedelta(hours=25)
+    r.uploaded_at = day_start - timedelta(minutes=1)
 db.commit()
 claim = P.claim_upload_batch(db, node="n")
 db.commit()
 ok(len(claim.get("items") or []) == 5,
-   f"and hands the queue out once they are 25 hours old "
+   f"and hands the queue out when those went up yesterday, at 23:59 Nairobi "
    f"({len(claim.get('items') or [])} handed out)")
 
 # ── THE NODE STOPS ────────────────────────────────────────────────────────
@@ -201,9 +221,9 @@ ok("if logged_out(self.driver.page_source):" in real_src
 
 # ── SABOTAGE ──────────────────────────────────────────────────────────────
 print("\n  sabotage — the old calendar-day count")
-qsrc = inspect.getsource(P.uploads_last_24h)
-cut = "    since = (now or datetime.utcnow()) - UPLOAD_LIMIT_WINDOW\n"
-ok(cut in qsrc, "the 24-hour line is in the shipped count")
+qsrc = inspect.getsource(P.uploads_today)
+cut = "    since = utc_start_of_local_day(to_local(now).date())\n"
+ok(cut in qsrc, "the converted-midnight line is in the shipped count")
 for i, r in enumerate(rows):
     r.uploaded_at = night + timedelta(seconds=30 * i)
 db.commit()
@@ -211,7 +231,7 @@ db.commit()
 # Nairobi day, compared as if it were UTC.
 ns2 = dict(P.__dict__)
 exec(qsrc.replace(cut, "    since = datetime(2026, 11, 5, 0, 0)\n"), ns2)
-used = ns2["uploads_last_24h"](db, acc.id, now=datetime(2026, 11, 4, 22, 0))
+used = ns2["uploads_today"](db, acc.id, now=datetime(2026, 11, 4, 22, 0))
 ok(used == 0,
    f"a count from midnight Nairobi stored as midnight UTC sees none of last night's 100 ({used})")
 
@@ -229,4 +249,4 @@ exec(textwrap.dedent(rsrc.replace(stop, "")), uns)
 c = run(["fail"] * 10, run_batch=uns["run_batch"])
 ok(len(c.failures) == 10, f"without the stop all ten are tried ({len(c.failures)})")
 
-print("\nALL 24-HOUR LIMIT CHECKS PASSED")
+print("\nALL DAILY LIMIT CHECKS PASSED")

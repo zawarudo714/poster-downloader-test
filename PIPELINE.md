@@ -136,9 +136,13 @@ For a GPT project the Process row above is two steps, both on the Linux VPS:
   restarted batch ids would make new answers look already counted. Shown
   on the Usage tab (`routes/usage_admin.py`). Tested by
   `tools/test_ai_usage.py`.
-- **The daily limit counts the last 24 hours (v293).** `account_quota`
-  counts an account's uploads since 24 hours ago (`uploads_last_24h`), not
-  since midnight. The calendar-day count compared a Nairobi date with UTC
+- **The daily limit counts from midnight Nairobi (v331, DECIDED
+  2026-12-09).** `account_quota` counts an account's uploads since midnight
+  Nairobi (`uploads_today`); a run that starts at 10:00 uploads until 100
+  or an empty queue. The owner: FineArtAmerica allowed his next 100 every
+  morning, whenever the day before's went up. v293-v330 counted the last
+  24 hours, which held Inner Eye Press's second day at 5. The older
+  calendar-day count compared a Nairobi date with UTC
   upload times, so from 00:00 to 03:00 Nairobi it counted nothing:
   `MEASURED 2026-11-05`, 100 went up in the morning and 101 more just after
   midnight, and FineArtAmerica logged the account out (Error Code 2404).

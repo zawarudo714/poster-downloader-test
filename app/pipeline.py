@@ -62,7 +62,7 @@ from .models import (
     AccountProject, AppSetting, MasterTitle, PipelineJob, ProcessedImage,
     Project, SavedPoster, UploadAccount, UploadTracking, WorkerNode,
 )
-from .timeutil import local_today
+from .timeutil import local_today, to_local, utc_start_of_local_day
 
 
 # ═════════════════════════════════════════════════════════════════════════
@@ -717,7 +717,7 @@ DEFAULTS: dict[str, Any] = {
     # New uploads are handed out only inside a window that opens at
     # `upload_run_at` (APP_TZ, Nairobi) and lasts `upload_run_window_hours`;
     # a failed upload waits `upload_retry_after_min` before its retry. The
-    # 24-hour cap still sits underneath. `upload_run_enabled` off = uploads
+    # daily cap (since midnight Nairobi, v331) still sits underneath. `upload_run_enabled` off = uploads
     # go whenever there is room, as before v308 (a blank time cannot mean
     # off: an empty setting falls back to its default). See
     # `upload_run_state`. GLOBAL for the same reason as the gap above.
@@ -3521,24 +3521,26 @@ def ensure_upload_rows(
     return created
 
 
-UPLOAD_LIMIT_WINDOW = timedelta(hours=24)
-
-
-def uploads_last_24h(db: Session, account_id: int, *,
-                     now: Optional[datetime] = None) -> int:
+def uploads_today(db: Session, account_id: int, *,
+                  now: Optional[datetime] = None) -> int:
     """
-    Confirmed uploads for an account in the last 24 hours — the number the
-    daily limit applies to.
+    Confirmed uploads for an account since midnight Nairobi (APP_TZ) — the
+    number the daily limit applies to. `now` is naive UTC, like every
+    stored time.
 
-    A rolling 24 hours since v293, not a calendar day. The calendar day was
-    the Nairobi date compared with UTC upload times, so from 00:00 to 03:00
-    Nairobi it counted nothing, and what went up then was never counted at
-    all. `MEASURED 2026-11-05`: 100 went up in the morning, 101 more just
-    after midnight, and FineArtAmerica logged the account out. The owner
-    knows the limit as "100 in 24 hours", and a rolling window can only
-    upload less than any calendar day, never more.
+    DECIDED 2026-12-09 (v331), the owner: "Use nairobi time", "a new day
+    typa reset". From uploading by hand he knows FineArtAmerica allows the
+    next 100 the next morning, whatever time the day before's went up. The
+    rolling 24 hours (v293-v330) held Inner Eye Press's second day at 5,
+    because the first day's 95 went up in the afternoon.
+
+    v293 left a calendar day because the old one compared the Nairobi date
+    with UTC times, so 00:00-03:00 Nairobi counted nothing (`MEASURED
+    2026-11-05`). `utc_start_of_local_day` is the converted midnight, so
+    that cannot recur; `tools/test_upload_limit_24h.py` guards it.
     """
-    since = (now or datetime.utcnow()) - UPLOAD_LIMIT_WINDOW
+    now = now or datetime.utcnow()
+    since = utc_start_of_local_day(to_local(now).date())
     return (
         db.query(func.count(UploadTracking.id))
           .filter(UploadTracking.account_id == account_id,
@@ -3560,8 +3562,8 @@ def upload_gap_state(db: Session, account: UploadAccount) -> dict:
     day and reset at local midnight. If FineArtAmerica's own allowance
     resets some interval after your last upload instead, then a midnight
     reset is the wrong shape entirely: it can let a second batch go at
-    00:01 when their clock has not turned over yet. (Since v293 the cap
-    itself counts the last 24 hours; this gap still adds a wait on top.)
+    00:01 when their clock has not turned over yet. (v293-v330 the cap
+    counted the last 24 hours; since v331 it counts from midnight Nairobi again, converted properly. This gap still adds a wait on top.)
 
     So this is a plain gap. An account may not begin a new batch until N
     hours have passed since the last design it got onto the marketplace.
@@ -3669,7 +3671,7 @@ def upload_run_state(db: Session, account: UploadAccount, *,
     day after starts at 03:00 with the full 100 again. Opening only when
     room appears would move every later day to 15:00 for good.
 
-    The 24-hour cap (`account_quota`) still applies underneath: this can
+    The daily cap (`account_quota`) still applies underneath: this can
     only hold uploads back, never add any. `upload_run_enabled` off, an
     unreadable time, or a window of 0 hours means off — uploads go whenever
     there is room.
@@ -3733,7 +3735,7 @@ def upload_run_state(db: Session, account: UploadAccount, *,
 
 def account_quota(db: Session, account: UploadAccount, *,
                   now: Optional[datetime] = None) -> dict[str, int]:
-    used = uploads_last_24h(db, account.id, now=now)
+    used = uploads_today(db, account.id, now=now)
     # `or 100` here turned a deliberate ZERO into a hundred. Setting an
     # account's daily limit to 0 is the obvious way to say "do not upload to
     # this one today", and it did the exact opposite — silently, on a real
@@ -4249,7 +4251,7 @@ def claim_upload_batch(
 ) -> dict[str, Any]:
     """
     Hand a node its next upload batch for one account, capped by whatever the
-    account has left of its limit for the last 24 hours.
+    account has left of its limit for today (since midnight Nairobi, v331).
 
     Returns the account's credentials and effective settings alongside the
     items, so the node needs exactly one round trip to start working and

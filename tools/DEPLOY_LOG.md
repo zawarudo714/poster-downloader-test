@@ -15,6 +15,7 @@ cost far more to read, answer a different question, and on a mounted working
 copy `git status` cannot refresh its index — it reports stale answers with
 no warning.
 
+- **2026-12-09 08:54** · `[178.105.34.144]` · `73440976` · v330 · v330: quotes: the dislikes box names the poster's key word (for example Key word "watching": set apart ...)
 - **2026-12-09 08:47** · `[178.105.34.144]` · `b907b300` · v329 · v329: quotes: MORE/LESS sits beside DONE, outside the scrolling list, so pressing it no longer makes the list jump away from the mouse
 - **2026-12-09 08:40** · `[178.105.34.144]` · `048c795d` · v328 · v328: quotes: a double-click on MORE or DISLIKES no longer opens and shuts the dislikes list at once
 - **2026-12-09 06:12** · `[178.105.34.144]` · `ebd81102` · v327 · v327: quotes: the DISLIKES box sits beside the poster, not over it; every part shows the engine's current wording (new key-word label)
@@ -44,4 +45,3 @@ no warning.
 - **2026-12-01 12:34** · `[178.105.34.144]` · `269a9caf` · v303 · v303: worker queue and Peek worker built in one batch (3.5 s to 0.14 s)
 - **2026-11-17 12:06** · `[178.105.34.144]` · `31c32595` · v302 · v302: keep turned-down worker pictures in data/rejected_originals instead of deleting them
 - **2026-11-17 11:33** · `[178.105.34.144]` · `1c387916` · v301 · v301: Usage pay table loads in 0.07 s instead of 21 s; panels report a slow answer
-- **2026-11-17 11:27** · `[178.105.34.144]` · `b153b9f9` · v300 · v300: Usage worker pay counts Pay and Paid by save month at each run's rate; To pay column

@@ -146,7 +146,11 @@ ok(claim() == 1, "with the daily run off, a failure is retried straight away, as
 setting("upload_run_enabled", True)
 
 # ── THE WINDOW OPENS EVEN WITH NO ROOM (no drift after a catch-up) ────────
-full = [poster("uploaded", datetime.utcnow() - timedelta(hours=1)) for _ in range(100)]
+# Earlier TODAY (Nairobi): the cap counts from midnight Nairobi since v331,
+# so "an hour ago" would be yesterday when this runs at 00:30.
+from app.timeutil import local_today, utc_start_of_local_day
+_day0 = utc_start_of_local_day(local_today())
+full = [poster("uploaded", _day0 + (datetime.utcnow() - _day0) / 2) for _ in range(100)]
 poster(); acc.run_opened_at = None; db.commit()
 ok(claim() == 0, "100 in the last 24 hours: nothing goes")
 db.refresh(acc)
@@ -215,7 +219,10 @@ ok(not P.upload_run_state(db, acc, now=datetime(2026, 12, 9, 11, 0))["open"],
 
 # ── THE SCREEN ────────────────────────────────────────────────────────────
 from app.routes import pipeline_admin as PA
-shown = PA._run_for_screen(P.upload_run_state(db, acc))
+# A fixed moment inside travel's 03:00 run: with the real clock this check
+# failed outside 03:00-09:00 Nairobi (found 2026-12-09 at 12:00).
+acc.run_opened_at = datetime(2026, 12, 9, 0, 0); db.commit()     # 03:00 Nairobi
+shown = PA._run_for_screen(P.upload_run_state(db, acc, now=datetime(2026, 12, 9, 1, 0)))
 ok(shown["on"] and shown["open"] and len(shown["closes_at"]) == 5,
    f"the account row gets the run in local time ({shown})")
 

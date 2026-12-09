@@ -68,3 +68,8 @@ FineArtAmerica accepted 201 uploads on one account within about 14 hours
 (100 on 4 Nov 07:57–08:44 UTC, 101 on 4 Nov 21:01–21:48 UTC), then logged
 the account out ("logged out due to activity"); every later submit stayed
 on the form. Which clock or window it uses is still unmeasured.
+Owner-reported 2026-12-09: uploading by hand, he could upload 100 at any
+time of day and always 100 more the next morning, so the allowance
+resets like a day, not 24 hours after the last upload. Watch 9 Dec 2026:
+Inner Eye Press put 95 up on 8 Dec 14:00-21:36 Nairobi and up to 100 on
+9 Dec from 10:04 (v331); a log-out that day would say otherwise.

@@ -5,6 +5,13 @@ A replaced decision stays here, marked SUPERSEDED, never deleted.
 Older decisions are tagged `DECIDED <date>` where they apply (in the docs and
 in `AUDIT.md`); search for `DECIDED` to find them.
 
+- 2026-12-09 · The daily upload limit counts from midnight Nairobi, not
+  the last 24 hours (v331). Each account's run starts at its set time
+  (Inner Eye Press 10:00) and uploads until 100 or an empty queue.
+  SUPERSEDES the 2026-11-05 rolling 24 hours · owner: "Use nairobi time",
+  "a new day typa reset"; by hand he could always upload 100 more the
+  next morning. Risk he accepted: 9 Dec put about 195 within one day
+  (FineArtAmerica logged an account out after 201 on 5 Nov) · `PIPELINE.md`
 - 2026-12-07 · TOKEN-SAVER applies to this chat too. Where it differs, the
   project wins: open items stay in `OPEN_ISSUES.md`, `TO_TEST.md` and
   `tools/PENDING_DEPLOY.md` (no `docs/OPEN.md`); no first-run survey, since

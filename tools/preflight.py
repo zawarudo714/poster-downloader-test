@@ -3502,7 +3502,7 @@ def check_no_magic_absent_value() -> None:
 # The uses left are on purpose and listed with why; any NEW one fails,
 # so the next counter has to make the decision instead of inheriting it.
 # (The marketplace's daily cap was one until v293. It let 101 extra uploads
-# through between 00:00 and 03:00 Nairobi and now counts the last 24 hours.)
+# through between 00:00 and 03:00 Nairobi then counted the last 24 hours; since v331 it counts from the converted midnight, utc_start_of_local_day.)
 DAY_BOUNDARY_ALLOWED = {
     # A date the owner typed as "the business starts here", compared with
     # marketplace sale dates; an hour either side changes nothing. It must be

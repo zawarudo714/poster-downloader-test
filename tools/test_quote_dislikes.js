@@ -37,15 +37,17 @@ const env = `
   const renderQuotes = () => { renders += 1; };
   const openAvoid = (i) => { avoidOpen = i; opened.push(i); };
   const closeAvoid = () => { avoidOpen = null; closed += 1; };
+  const refreshAvoid = () => {};
   const window = { PDKeys: { matches: (e, k) => e.key === k } };
   const titles = [{ external_id: 18, images: [{ poster_id: 1 }, { poster_id: 2 }] }];
   function quoteMark(t) { const d = decisions.get(t.images[0].poster_id); return d ? d.action : ''; }
   function setQuoteMark(t, a) { t.images.forEach((img) => (a ? decisions.set(img.poster_id, { action: a })
                                                              : decisions.delete(img.poster_id))); }
   ${['quoteDecision', 'avoidSet', 'avoidCount', 'setAvoid', 'menuName', 'tickRow', 'avoidPanelHtml', 'tickAvoid',
-     'clickQuote', 'quotesKey'].map(lift).join('\n')}
+     'clickQuote', 'quotesKey', 'avoidClick'].map(lift).join('\n')}
   return { get avoidOpen() { return avoidOpen; }, set avoidOpen(v) { avoidOpen = v; },
-           set avoidMore(v) { avoidMore = v; }, set avoidMenu(v) { avoidMenu = v; },
+           get avoidMore() { return avoidMore; },
+           set avoidMore(v) { avoidMore = v; }, set avoidMenu(v) { avoidMenu = v; }, avoidClick,
            get saves() { return saves; }, get closed() { return closed; },
            lookCache, decisions, titles, avoidPanelHtml, tickAvoid, avoidSet, clickQuote, quotesKey,
            set tickMode(v) { tickMode = v; } };
@@ -125,6 +127,20 @@ ok(S.avoidOpen === null && prevented, 'Esc closes the menu');
 S.avoidOpen = 0;
 S.quotesKey({ key: 'Enter', preventDefault() {} });
 ok(S.avoidOpen === null, 'Enter closes it too');
+
+// ── a double-click on a toggle counts once (v328: MORE opened and shut) ──
+const press = (sels, detail) => ({ detail, target: { closest: (s) => (sels.includes(s) ? { dataset: { avoidOpen: '0' } } : null) } });
+S.avoidMore = false;
+S.avoidClick(press(['[data-avoid-panel]', '[data-avoid-more]'], 1));
+S.avoidClick(press(['[data-avoid-panel]', '[data-avoid-more]'], 2));
+ok(S.avoidMore === true, 'double-clicking MORE opens it and leaves it open');
+S.avoidClick(press(['[data-avoid-panel]', '[data-avoid-more]'], 1));
+ok(S.avoidMore === false, 'a later single click on LESS still closes it');
+S.avoidOpen = null;
+S.avoidClick(press(['[data-avoid-open]'], 1));
+S.avoidClick(press(['[data-avoid-open]'], 2));
+ok(S.avoidOpen === 0, 'double-clicking DISLIKES opens the box and leaves it open');
+ok(S.avoidClick(press([], 1)) === false, 'a click outside the box is left to the poster');
 
 // ── SAVE ─────────────────────────────────────────────────────────────────
 ok(/avoid: d && d\.action === 'rerun' && fate !== 'left' && Array\.isArray\(d\.avoid\) \? d\.avoid : undefined/.test(src),

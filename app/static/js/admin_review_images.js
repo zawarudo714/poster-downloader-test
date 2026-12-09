@@ -2340,6 +2340,22 @@
     avoidOpen = null;
     renderQuotes();
   }
+  // The dislikes menu and its button never mark or unmark the poster.
+  function avoidClick(e) {
+    const opener = e.target.closest('[data-avoid-open]');
+    if (!opener && !e.target.closest('[data-avoid-panel]')) return false;
+    // A double-click is two clicks, and on a toggle the second undoes the
+    // first: MORE opened and shut at once (owner 2026-12-09, "it refuses to
+    // show more"). Only the first click of a burst counts.
+    if (e.detail > 1) return true;
+    if (opener) {
+      const i = Number(opener.dataset.avoidOpen);
+      if (avoidOpen === i) closeAvoid();
+      else { openAvoid(i); renderQuotes(); }
+    } else if (e.target.closest('[data-avoid-done]')) closeAvoid();
+    else if (e.target.closest('[data-avoid-more]')) { avoidMore = !avoidMore; refreshAvoid(); }
+    return true;
+  }
   function tickAvoid(t, token, on) {
     const set = avoidSet(t);
     if (on) set.add(token); else set.delete(token);
@@ -2395,20 +2411,7 @@
     }
     document.addEventListener('click', (e) => {
       if (e.target.closest('[data-quote-zoom-close]')) { closeQuoteZoom(); return; }
-      // The dislikes menu and its button never mark or unmark the poster.
-      const opener = e.target.closest('[data-avoid-open]');
-      if (opener) {
-        const i = Number(opener.dataset.avoidOpen);
-        if (avoidOpen === i) { closeAvoid(); return; }
-        openAvoid(i);
-        renderQuotes();
-        return;
-      }
-      if (e.target.closest('[data-avoid-panel]')) {
-        if (e.target.closest('[data-avoid-done]')) closeAvoid();
-        else if (e.target.closest('[data-avoid-more]')) { avoidMore = !avoidMore; refreshAvoid(); }
-        return;
-      }
+      if (avoidClick(e)) return;
       const card = e.target.closest('[data-quote-card]');
       if (card) clickQuote(Number(card.dataset.quoteCard));
     });

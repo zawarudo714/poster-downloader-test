@@ -86,6 +86,9 @@ ok(html.includes('data-avoid-token="treatment:hero"') && html.includes('Text sty
 ok(/data-avoid-token="frame:double" checked/.test(html) && html.includes('Already avoided')
    && html.includes('Border: Double border'), 'what the quote already avoids is listed, ticked, by name');
 ok(!html.includes('ink:red') && html.includes('MORE'), 'the full menu waits behind MORE');
+const listEnd = html.indexOf('<div class="avoid-foot">');
+ok(listEnd > 0 && html.indexOf('data-avoid-more') > listEnd,
+   'MORE sits in the foot, outside the scrolling list (v329: a pressed button made the list overflow)');
 S.avoidMore = true;
 html = S.avoidPanelHtml(t);
 ok(html.includes('data-avoid-token="ink:red"') && (html.match(/data-avoid-token="group:highlight"/g) || []).length === 1,

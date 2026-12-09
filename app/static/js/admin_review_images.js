@@ -2246,14 +2246,19 @@
   function avoidPanelHtml(t) {
     const look = lookCache.get(quoteKey(t));
     const head = '<div class="avoid-head">What don’t you like? <span class="muted">(optional · this quote only)</span></div>';
-    const foot = '<div class="avoid-foot"><button type="button" class="btn btn-tiny" data-avoid-done>DONE</button>'
+    // MORE / LESS lives in the foot, never in the scrolling list: a pressed
+    // .btn moves down 1px, which made the list overflow, a scrollbar squeeze
+    // the rows onto two lines, and MORE slide out from under the mouse
+    // before the click (owner 2026-12-09, v329: "it refuses to show more").
+    const foot = (more) => '<div class="avoid-foot"><button type="button" class="btn btn-tiny" data-avoid-done>DONE</button>'
+      + (more ? ` <button type="button" class="btn btn-tiny avoid-more" data-avoid-more>${avoidMore ? 'LESS' : 'MORE…'}</button>` : '')
       + ' <span class="muted">Esc or Enter closes</span></div>';
     if (!look || look === 'loading') {
-      return `<div class="avoid-panel" data-avoid-panel>${head}<div class="muted">loading…</div>${foot}</div>`;
+      return `<div class="avoid-panel" data-avoid-panel>${head}<div class="muted">loading…</div>${foot(false)}</div>`;
     }
     if (look === 'error') {
       return `<div class="avoid-panel" data-avoid-panel>${head}<div class="error">Could not load this ${PD.noun}’s
-        parts. It will still be re-rendered, with no new dislikes.</div>${foot}</div>`;
+        parts. It will still be re-rendered, with no new dislikes.</div>${foot(false)}</div>`;
     }
     const on = avoidSet(t);
     const shown = new Set();
@@ -2275,7 +2280,6 @@
     }
     const menu = (avoidMenu || []).filter((m) => !shown.has(m.token));
     if (menu.length) {
-      html += `<button type="button" class="btn btn-tiny avoid-more" data-avoid-more>${avoidMore ? 'LESS' : 'MORE…'}</button>`;
       if (avoidMore) {
         let part = '';
         menu.forEach((m) => {
@@ -2284,7 +2288,7 @@
         });
       }
     }
-    return `<div class="avoid-panel" data-avoid-panel>${head}<div class="avoid-list">${html}</div>${foot}</div>`;
+    return `<div class="avoid-panel" data-avoid-panel>${head}<div class="avoid-list">${html}</div>${foot(menu.length > 0)}</div>`;
   }
   // Beside the poster, not over it (owner, 2026-12-09), on the side with room;
   // over the card only when neither side has room.

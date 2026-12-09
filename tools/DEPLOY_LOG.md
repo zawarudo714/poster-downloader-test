@@ -15,6 +15,7 @@ cost far more to read, answer a different question, and on a mounted working
 copy `git status` cannot refresh its index — it reports stale answers with
 no warning.
 
+- **2026-12-09 08:40** · `[178.105.34.144]` · `048c795d` · v328 · v328: quotes: a double-click on MORE or DISLIKES no longer opens and shuts the dislikes list at once
 - **2026-12-09 06:12** · `[178.105.34.144]` · `ebd81102` · v327 · v327: quotes: the DISLIKES box sits beside the poster, not over it; every part shows the engine's current wording (new key-word label)
 - **2026-12-08 23:59** · `[178.105.34.144]` · `9561745e` · v326 · v326: quotes: DISLIKES on a re-render: tick what you dislike about a poster and that quote never gets it again (per quote); the renderer passes the list to the engine; no look left = the old poster comes back
 - **2026-12-08 22:46** · `[178.105.34.144]` · `4087310f` · v325 · v325: no re-render limit on quotes: a quote can be re-rendered as often as the owner likes (the 3-times park rule is gone)
@@ -44,4 +45,3 @@ no warning.
 - **2026-11-17 11:33** · `[178.105.34.144]` · `1c387916` · v301 · v301: Usage pay table loads in 0.07 s instead of 21 s; panels report a slow answer
 - **2026-11-17 11:27** · `[178.105.34.144]` · `b153b9f9` · v300 · v300: Usage worker pay counts Pay and Paid by save month at each run's rate; To pay column
 - **2026-11-17 11:19** · `[178.105.34.144]` · `91e09695` · v299 · v299: server-bill pill starts with October paid, first shows 24 Nov
-- **2026-11-17 11:17** · `[178.105.34.144]` · `e2470d2d` · v298 · v298: Usage keeps the project menu; server prices and worker pay by month on Usage; 24th server-bill pill with Paid tick; readable date boxes

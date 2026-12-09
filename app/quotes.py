@@ -740,13 +740,32 @@ def _engine_parts(look: dict, base: Path) -> list:
     return list(mod.parts(look))
 
 
+def key_words(row: dict) -> list:
+    """The word(s) the engine sets apart: the batch row's `emph` ("a, b" for
+    two) and `emph2`, as make_posters.py reads them. Only a word that is in
+    the quote: for one that is not, the engine picks its own, which the site
+    cannot know, so it names none (owner 2026-12-09: "how am I supposed to
+    find it")."""
+    raw = [x for x in re.split(r"[,;|]", str(row.get("emph") or "")) if x.strip()]
+    raw += [str(row.get("emph2") or "")]
+    in_quote = {re.sub(r"\W", "", w).lower() for w in str(row.get("quote") or "").split()}
+    out = []
+    for w in raw[:2]:
+        w = w.strip().strip(".,;:!?\"'“”‘’")
+        key = re.sub(r"\W", "", w).lower()
+        if key and key in in_quote and w not in out:
+            out.append(w)
+    return out
+
+
 def look_parts(db: Session, processed_ids: list, base: Path = None) -> dict:
     """What a quote's posters are made of, for the tick menu: {parts: [{token,
-    part, name}] (both colours, each token once), avoided: the quote's list}.
+    part, name}] (both colours, each token once), avoided: the quote's list,
+    keywords: the word(s) set apart, see key_words}.
     From the ready folder's meta.json: the engine's `look_parts` when the
     poster has it, else avoid.parts() of its raw `look`."""
     base = base or QUOTES_DIR
-    parts, seen, pid_seen = [], set(), ""
+    parts, seen, pid_seen, keywords = [], set(), "", []
     for pi in (db.query(ProcessedImage).filter(ProcessedImage.id.in_(list(processed_ids or []))).all()):
         poster = db.query(SavedPoster).filter_by(id=pi.saved_poster_id).first()
         pid = poster_id_of(poster) if poster else ""
@@ -758,6 +777,7 @@ def look_parts(db: Session, processed_ids: list, base: Path = None) -> dict:
                               .read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
+        keywords = keywords or key_words(meta.get("row") or {})
         for row in (meta.get("manifest") or {}).values():
             got = []
             try:
@@ -771,7 +791,7 @@ def look_parts(db: Session, processed_ids: list, base: Path = None) -> dict:
                 if isinstance(x, dict) and x.get("token") and x["token"] not in seen:
                     seen.add(x["token"])
                     parts.append({k: x.get(k, "") for k in ("token", "part", "name")})
-    return {"parts": parts, "avoided": avoid_of(pid_seen, base) if pid_seen else []}
+    return {"parts": parts, "avoided": avoid_of(pid_seen, base) if pid_seen else [], "keywords": keywords}
 
 
 def apply_rerender_failures(db: Session, proj: Project, base: Path = None) -> int:

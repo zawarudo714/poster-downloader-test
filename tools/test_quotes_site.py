@@ -282,6 +282,16 @@ ok(toks[:2] == ["treatment:hero", "group:highlight"], f"the poster's recorded pa
 ok({"layout:center", "treatment:roman", "body:caslon"} <= set(toks) and "tint:key" not in toks,
    "an older poster's parts come from the engine's avoid.parts() (one ink: no colour-use part)")
 ok(len(toks) == len(set(toks)) and look["avoided"] == [], "each part once; nothing avoided yet")
+ok(look["keywords"] == [], "a quote with no labelled key word names none")
+_meta["row"].update(quote="You've gotta dance like there's nobody watching,\nLove like you'll never be hurt",
+                    emph="watching")
+_meta_p.write_text(json.dumps(_meta), encoding="utf-8")
+ok(Q.look_parts(db, v2_ids, base=QD)["keywords"] == ["watching"],
+   "the key word the engine sets apart is named (v330: the owner could not find the row)")
+ok(Q.key_words({"quote": "Love like you'll never be hurt", "emph": "hurt, Love"}) == ["hurt", "Love"]
+   and Q.key_words({"quote": "a b c", "emph": "zebra"}) == []
+   and Q.key_words({"quote": "nobody watching,", "emph": "watching."}) == ["watching"],
+   "two words both named; a word not in the quote never (the engine picks its own then); punctuation ignored")
 (QD / "avoid_menu.json").write_text(json.dumps([{"token": "group:highlight", "part": "Group", "name": "H"}]),
                                     encoding="utf-8")
 api = PA.api_quotes_look(None, ids=",".join(map(str, v2_ids)), admin=boss, db=db)

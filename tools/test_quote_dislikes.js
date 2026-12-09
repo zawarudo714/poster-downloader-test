@@ -97,6 +97,12 @@ ok(html.includes('data-avoid-token="ink:red"') && (html.match(/data-avoid-token=
 ok(html.includes('Key word: Highlighted<') || /Key word: Highlighted\s*<\/label>/.test(html),
    "a part's words come from the engine's current menu (v327: old posters keep old labels)");
 
+S.lookCache.set('18', { ...S.lookCache.get('18'), keywords: ['watching'] });
+ok(/Key word “watching”: Highlighted\s*<\/label>/.test(S.avoidPanelHtml(t))
+   && !/Text style “watching”/.test(S.avoidPanelHtml(t)),
+   'the key-word row names the word, and only that row (v330)');
+S.lookCache.set('18', { ...S.lookCache.get('18'), keywords: [] });
+
 // ── beside the poster, on the side with room (v327) ──────────────────────
 function side(cardLeft, cardRight, pageWidth, gridLeft) {
   const panel = { offsetWidth: 320, dataset: {}, closest: () => card };

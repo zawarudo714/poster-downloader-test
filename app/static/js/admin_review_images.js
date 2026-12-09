@@ -2270,7 +2270,11 @@
         // The menu's wording wins: a poster made before a label changed keeps
         // the old words in its stored look_parts (engine note, 2026-12-09).
         const now = (avoidMenu || []).find((x) => x.token === p.token);
-        html += tickRow(p.token, `${p.part}: ${now ? now.name : p.name}`, on.has(p.token));
+        // The key-word row names the word, so it can be found by looking
+        // at the poster (owner 2026-12-09: "how am I supposed to find it").
+        const kw = p.token === 'group:highlight' && (look.keywords || []).length
+          ? ` ${look.keywords.map((w) => `“${w}”`).join(' and ')}` : '';
+        html += tickRow(p.token, `${p.part}${kw}: ${now ? now.name : p.name}`, on.has(p.token));
       });
     }
     const older = [...on].filter((tok) => !shown.has(tok));
@@ -2328,7 +2332,7 @@
       const r = await fetch(`${API}/quotes/look?ids=${encodeURIComponent(ids)}`);
       if (!r.ok) throw new Error(String(r.status));
       const d = await r.json();
-      lookCache.set(k, { parts: d.parts || [], avoided: d.avoided || [] });
+      lookCache.set(k, { parts: d.parts || [], avoided: d.avoided || [], keywords: d.keywords || [] });
       if (!avoidMenu && Array.isArray(d.menu)) avoidMenu = d.menu;
       // The list starts as the quote's own, so SAVE sends it whole.
       if (quoteMark(t) === 'rerun' && !Array.isArray((quoteDecision(t) || {}).avoid)) {

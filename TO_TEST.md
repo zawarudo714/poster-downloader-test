@@ -1584,6 +1584,12 @@ Clicked live by Claude on 2026-12-09, without saving: the box opens on a new mar
 - Quotes Pipeline page, ON THE SITE: "More quotes to approve before 10:00 tomorrow, to fill the day". Approve some quotes and press REFRESH: the number goes down.
 - If UPLOADS says "waiting for more approved quotes", posters are waiting only for the spacing. Approving more quotes lets them go.
 
+## 134. QUOTE POSTERS: THE ROUND TOWEL'S SIZE — v335, node 1.41.0
+
+Needs the node copied. In the next run, To Kill a Mockingbird #W and #B go up
+and leave Needs Attention. If #B used its third try on the old node first, press
+RETRY on it once.
+
 ## NOT ON THIS LIST, ON PURPOSE
 
 **Re-importing the catalogue.** No longer needed at all — corrected

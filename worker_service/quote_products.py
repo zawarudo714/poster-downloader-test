@@ -383,14 +383,21 @@ def target_pct(st: dict, plan: dict | None = None) -> float:
     return min(pct, 95.0)
 
 
+def whole_steps(dx: float) -> list[int]:
+    """The drag in whole pixels that add up to exactly round(dx). Selenium cuts every move to a whole number: 17.54
+    in two moves of 8.77 became 16."""
+    n = round(dx)
+    parts = max(1, abs(n) // 8)
+    return [n * (i + 1) // parts - n * i // parts for i in range(parts)]
+
+
 def drag_bar(d, key: str, dx: float):
     bar = d.find_element(By.CSS_SELECTOR, f"#productOptionContainerDiv-{key} .sliderbar")
     center(d, bar)
     before = (pstate(d, key)["w"], pstate(d, key)["h"])
     a = ActionChains(d).move_to_element(bar).click_and_hold()
-    steps = max(1, int(abs(dx) // 8))
-    for _ in range(steps):
-        a.move_by_offset(dx / steps, 0)
+    for step in whole_steps(dx):
+        a.move_by_offset(step, 0)
     a.release().perform()
     # The size is saved on release: wait for the stored size to change, then for the save request to finish.
     try:
@@ -403,9 +410,26 @@ def drag_bar(d, key: str, dx: float):
 _USED_PLAN: dict = {}                            # product key -> the plan its size was made with (for report)
 
 
+def next_drag(verdict: str, cur: float, want: float, seen: dict) -> int:
+    """How many whole pixels to drag the slider next, from `cur` to `want`: at least one, always towards the right size.
+
+    One pixel is up to 3.3 units of the round towel, so the sizes that pass can be only 1-2 pixels wide. The old loop
+    never nudged by less than 3 pixels: To Kill a Mockingbird (2026-12-10) went too small, too big, too small for all
+    10 tries, with the right size in between. `seen` remembers the last position and how often a drag moved nothing:
+    the page can land a pixel short of the mouse, so such a drag is asked for one further."""
+    side = 1 if verdict == "small" else -1
+    dx = round(want - cur)
+    if dx * side < 1:
+        dx = side
+    seen["stuck"] = seen.get("stuck", 0) + 1 if seen.get("cur") == cur else 0
+    seen["cur"] = cur
+    return dx + side * seen["stuck"]
+
+
 def size_product(d, key: str, ink: dict | None = None) -> dict:
     st = pstate(d, key)
     plan = plan_size(st, ink)                    # the box no longer changes: orientation and colour are done
+    seen: dict = {}
     for attempt in range(10):
         verdict, pair = judge(st, plan)
         if verdict == "inkcut":
@@ -415,13 +439,8 @@ def size_product(d, key: str, ink: dict | None = None) -> dict:
         if verdict == "ok":
             st["pair"], st["tries"] = pair, attempt
             return st
-        want = target_pct(st, plan)
-        dx = (want - st["barPct"]) / 100 * st["runW"]
-        if verdict == "over":
-            dx = min(dx, -3)
-        elif abs(dx) < 2:
-            dx = 3
-        drag_bar(d, key, dx)
+        px = st["runW"] / 100
+        drag_bar(d, key, next_drag(verdict, st["barPct"] * px, target_pct(st, plan) * px, seen))
         st = pstate(d, key)
     st["pair"], st["tries"] = "FAILED", 10
     return st

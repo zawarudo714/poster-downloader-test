@@ -181,6 +181,32 @@ def storage_problem(db: Session, proj: Project) -> str:
             "storage host, user, password). Nothing is imported until it is.")
 
 
+def _newest(lines: list) -> dict[str, int]:
+    """{poster id: its highest finished version}."""
+    newest: dict[str, int] = {}
+    for r in lines:
+        newest[r["id"]] = max(newest.get(r["id"], 0), int(r.get("version") or 1))
+    return newest
+
+
+def waiting_import(db: Session, proj: Project, base: Path = None) -> int:
+    """
+    Finished quotes the importer has still to bring in, by its own rule.
+    The renderer's `ready` is NOT this: it counts every version ever
+    finished, and the Pipeline page showed it as "waiting to be imported"
+    (1,064 with 979 quotes rendered; owner, 2026-12-10).
+    """
+    lines = ready_lines(base or QUOTES_DIR)
+    done, newest, n = _imported(db, proj), _newest(lines), 0
+    for r in lines:
+        try:
+            number, version = int(r["number"]), int(r.get("version") or 1)
+        except (TypeError, ValueError):
+            continue
+        n += version > done.get(number, 0) and version >= newest[r["id"]]
+    return n
+
+
 def import_ready(db: Session, *, base: Path = None, budget_s: float = TICK_BUDGET_S) -> dict:
     """
     Import every finished quote version not yet on the site. Returns counts
@@ -208,9 +234,7 @@ def import_ready(db: Session, *, base: Path = None, budget_s: float = TICK_BUDGE
     # The newest version of each quote wins; an older line still waiting is
     # never imported over it (a v1 whose push kept failing must not come
     # back as current after v2 landed).
-    newest: dict[str, int] = {}
-    for r in lines:
-        newest[r["id"]] = max(newest.get(r["id"], 0), int(r.get("version") or 1))
+    newest = _newest(lines)
     try:
         out["catalogue"] = apply_catalogue(db, proj, base)
     except Exception as e:                          # noqa: BLE001 — never blocks importing
@@ -901,6 +925,7 @@ def page_counts(db: Session, proj: Project) -> dict:
     return {"parked": count(ProcessedImage.review_status == PARKED,
                             ProcessedImage.is_current == 1),
             "rerendering": rerendering,
+            "waiting_import": waiting_import(db, proj),
             # Re-renders with no look left in the last 2 days (the old poster
             # came back), the newest last. `at` is the renderer's local time.
             "no_look_left": [r for r in (_state(QUOTES_DIR).get("nolook_recent") or [])

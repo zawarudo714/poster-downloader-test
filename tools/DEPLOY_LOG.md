@@ -15,6 +15,7 @@ cost far more to read, answer a different question, and on a mounted working
 copy `git status` cannot refresh its index — it reports stale answers with
 no warning.
 
+- **2026-12-10 07:59** · `[178.105.34.144]` · `5d42871d` · v332 · v332: quotes: a stuck render is stopped after 15 silent minutes and tried again; restarts no longer use up a quote's tries; Diagnostics says when the renderer stops. Junique: a fetch keeps each file as it lands
 - **2026-12-09 10:53** · `[178.105.34.144]` · `d886bd31` · v331 · v331: daily upload limit counts from midnight Nairobi, not the last 24 hours
 - **2026-12-09 08:54** · `[178.105.34.144]` · `73440976` · v330 · v330: quotes: the dislikes box names the poster's key word (for example Key word "watching": set apart ...)
 - **2026-12-09 08:47** · `[178.105.34.144]` · `b907b300` · v329 · v329: quotes: MORE/LESS sits beside DONE, outside the scrolling list, so pressing it no longer makes the list jump away from the mouse
@@ -44,4 +45,3 @@ no warning.
 - **2026-12-01 12:52** · `[178.105.34.144]` · `2a55977b` · v305 · v305: slow pages show in Needs Attention; every deploy times every page
 - **2026-12-01 12:39** · `[178.105.34.144]` · `e37baae6` · v304 · v304: Review list reads signature settings once (2.65 s to 0.2 s)
 - **2026-12-01 12:34** · `[178.105.34.144]` · `269a9caf` · v303 · v303: worker queue and Peek worker built in one batch (3.5 s to 0.14 s)
-- **2026-11-17 12:06** · `[178.105.34.144]` · `31c32595` · v302 · v302: keep turned-down worker pictures in data/rejected_originals instead of deleting them

@@ -4205,10 +4205,14 @@ def _paired_project(db: Session, project: Project) -> bool:
         MasterTitle.project_id == project.id, SavedPoster.variant.isnot(None)).first() is not None
 
 
-def quotes_waiting_to_release(db: Session, account_id: int, project: Project) -> int:
-    """How many whole quotes (both colours approved) have an upload row
-    waiting on this account. The number the release guard compares."""
-    return (db.query(func.count(func.distinct(SavedPoster.master_title_id)))
+def quotes_waiting_by_colours(db: Session, account_id: int, project: Project) -> dict:
+    """
+    Approved quotes with an upload row waiting on this account: `both` =
+    both colours wait, `one` = the other colour is uploading or live. The
+    Pipeline page showed the sum as "whole quotes waiting" (41, of which
+    7 were half gone; owner, 2026-12-10).
+    """
+    rows = (db.query(func.count(func.distinct(SavedPoster.variant)))
               .select_from(UploadTracking)
               .join(SavedPoster, UploadTracking.saved_poster_id == SavedPoster.id)
               .join(ProcessedImage, UploadTracking.processed_image_id == ProcessedImage.id)
@@ -4222,7 +4226,15 @@ def quotes_waiting_to_release(db: Session, account_id: int, project: Project) ->
                       ProcessedImage.is_current == 1,
                       ProcessedImage.review_status == "approved",
                       _pair_released())
-              .scalar() or 0)
+              .group_by(SavedPoster.master_title_id).all())
+    both = sum(1 for (n,) in rows if n >= 2)
+    return {"both": both, "one": len(rows) - both}
+
+
+def quotes_waiting_to_release(db: Session, account_id: int, project: Project) -> int:
+    """How many approved quotes have an upload row waiting on this account,
+    one colour or both. The number the release guard compares."""
+    return sum(quotes_waiting_by_colours(db, account_id, project).values())
 
 
 def release_guard_open(db: Session, account_id: int, project: Project) -> bool:

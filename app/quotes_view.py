@@ -66,6 +66,7 @@ def stage_counts(db: Session, proj: Project) -> dict:
         "waiting_review": _current_quotes(db, proj, ProcessedImage.review_status == "pending"),
         "parked": _current_quotes(db, proj, ProcessedImage.review_status == Q.PARKED),
         "approved": _current_quotes(db, proj, ProcessedImage.review_status == "approved"),
+        "dropped": _current_quotes(db, proj, ProcessedImage.review_status == "unusable"),
         "uploads": up,
         "to_upload": up.get("pending", 0) + up.get("failed", 0) + up.get("relist", 0),
         "uploading": up.get("uploading", 0),

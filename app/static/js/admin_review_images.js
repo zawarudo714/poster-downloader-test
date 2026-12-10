@@ -1965,7 +1965,7 @@
     parts.push(r.state ? `Renderer: <b>${esc(r.state)}</b>` : 'Renderer: no report yet');
     if (r.at) parts.push(`at ${esc(String(r.at).replace('T', ' '))}`);
     if (r.done != null) parts.push(`${Number(r.done) || 0} rendered`);
-    if (r.ready != null) parts.push(`${Number(r.ready) || 0} ready lines`);
+    if (q.waiting_import != null) parts.push(`${Number(q.waiting_import) || 0} finished, not on the site yet`);
     if (r.needs_look) parts.push(`${Number(r.needs_look)} set aside by the engine (never shown)`);
     if (r.failed) parts.push(`${Number(r.failed)} failed in the engine`);
     parts.push(`${Number(q.rerendering) || 0} quote(s) being re-rendered`);

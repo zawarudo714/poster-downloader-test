@@ -172,7 +172,9 @@ _okw, _msg = SR.check(db, proj)
 SR.write_bytes = _real_write
 ok(_okw and _seen == [_folder + ".pipeline_write_test"] and _folder in _msg
    and not (BOX / _seen[0]).exists(), f"TEST WRITE writes into that folder and removes the probe ({_seen}, {_msg})")
+ok(Q.waiting_import(db, proj, QD) == 4, f"4 finished, none on the site: 4 wait ({Q.waiting_import(db, proj, QD)})")
 got = Q.import_ready(db, base=QD)
+ok(Q.waiting_import(db, proj, QD) == 1, "the one that failed to import still waits")
 ok(got["imported"] == 3 and got["failed"] == 1, f"first tick: 3 imported, the broken one failed alone ({got})")
 ok(db.query(M.ProcessedImage).filter(M.ProcessedImage.attempt == 2).count() == 0,
    "a half-written last ready.csv line is left for the next tick")
@@ -181,6 +183,7 @@ got = Q.import_ready(db, base=QD)
 ok(got["imported"] == 1 and got["failed"] == 0, "the failed quote imports on the next tick")
 got = Q.import_ready(db, base=QD)
 ok(got["imported"] == 0, "a third tick changes nothing (idempotent)")
+ok(Q.waiting_import(db, proj, QD) == 0, "everything imported: 0 wait, however many were ever finished (2026-12-10)")
 
 t1 = db.query(M.MasterTitle).filter_by(project_id=proj.id, external_id=1).one()
 ok(t1.title_folder_path == Q.safe("1. Frank Zappa – So Many Books"), "folder = safe('<N>. <title>')")
@@ -251,6 +254,7 @@ ok(all(p.review_status == "rerun" and not p.is_current for p in t2_pics),
 old_bytes = (BOX / Path(want).parent.parent / t2.title_folder_path / "2-white.jpg").read_bytes()
 make_version(2, 2, 40)
 write_ready([(1, 1), (2, 1), (3, 1), (4, 1), (2, 2)])
+ok(Q.waiting_import(db, proj, QD) == 1, "a finished re-render waits as 1")
 got = Q.import_ready(db, base=QD)
 ok(got["imported"] == 1, "version 2 imported")
 new_bytes = (BOX / Path(want).parent.parent / t2.title_folder_path / "2-white.jpg").read_bytes()
@@ -352,6 +356,16 @@ ok(len(got["items"]) == 4 and all("2-white" not in i["storage_path"] for i in go
 db.query(M.ProcessedImage).filter_by(id=w2).update({"review_status": "pending"}); db.commit()
 decide({"processed_id": w2, "action": "approve"})
 ok(P.quotes_waiting_to_release(db, acct.id, proj) == 3, "3 whole quotes waiting")
+ok(P.quotes_waiting_by_colours(db, acct.id, proj) == {"both": 3, "one": 0}, "all 3 with both colours waiting")
+_up = (db.query(M.UploadTracking).filter_by(account_id=acct.id, project_id=proj.id, status="pending")
+         .join(M.ProcessedImage, M.UploadTracking.processed_image_id == M.ProcessedImage.id)
+         .filter(M.ProcessedImage.is_current == 1, M.ProcessedImage.review_status == "approved").first())
+_up.status = "uploading"; db.flush()
+ok(P.quotes_waiting_by_colours(db, acct.id, proj) == {"both": 2, "one": 1}
+   and P.quotes_waiting_to_release(db, acct.id, proj) == 3,
+   f"one colour uploading: 2 whole + 1 half, the release guard's number unchanged "
+   f"({P.quotes_waiting_by_colours(db, acct.id, proj)})")
+_up.status = "pending"; db.flush()
 
 P.set_setting(db, "quotes_min_release", 5, project=proj, by="t"); db.commit()
 got = P.claim_upload_batch(db, node="n"); db.rollback()

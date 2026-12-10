@@ -54,7 +54,7 @@
           ? row('Working on', n(d.working_on.count) + (d.working_on.count === 1 ? ' quote' : ' quotes')
               + (d.working_on.titles || []).map(function (t) { return '<br>' + esc(t); }).join(''))
           : '')
-      + row('Finished, waiting to be imported', n(r.ready))
+      + row('Finished, not on the site yet', n(d.waiting_import))
       + row('Needs a look (engine says)', n(r.needs_look))
       + row('Failed to render', n(r.failed))
       + (r.at ? row('Last report', esc(r.at)) : '')
@@ -67,7 +67,9 @@
       + row('Quotes imported', n(s.imported), '/admin/master')
       + row('Quotes waiting for your review', n(s.waiting_review), '/admin/pipeline/review')
       + (s.parked ? row('Quotes set aside (old re-render limit)', n(s.parked)) : '')
-      + row('Quotes approved', n(s.approved))
+      + row('Quotes approved (uploaded ones included)', n(s.approved))
+      + row('Quotes being re-rendered', n(d.rerendering))
+      + row('Quotes dropped', n(s.dropped))
       + '</tbody></table></div>';
 
     // ── Upload ──────────────────────────────────────────────────────────
@@ -88,14 +90,16 @@
       html += '<p class="muted">No upload account is attached to the quote posters yet. '
         + 'Add one in <a href="/admin/pipeline/settings#upload">Settings, UPLOAD</a>.</p>';
     } else {
-      html += '<table class="data-table"><thead><tr><th>ACCOUNT</th><th>LAST 24 H</th>'
-        + '<th>WHOLE QUOTES WAITING</th><th>UPLOADS</th></tr></thead><tbody>'
+      html += '<table class="data-table"><thead><tr><th>ACCOUNT</th><th>UPLOADED TODAY</th>'
+        + '<th>QUOTES WAITING TO UPLOAD</th><th>UPLOADS</th></tr></thead><tbody>'
         + accts.map(function (a) {
+          var w = a.quotes_waiting || {};
           var st = !a.enabled ? 'switched off'
             : !a.available ? 'paused'
-            : a.released ? 'released' : 'held until ' + n(d.release_min) + ' whole quotes wait';
+            : a.released ? 'released' : 'held until ' + n(d.release_min) + ' quotes wait';
           return '<tr><td>' + esc(a.name) + '</td><td class="mono">' + n(a.used) + ' / ' + n(a.limit)
-            + '</td><td class="mono">' + n(a.whole_quotes_waiting) + '</td><td>' + esc(st) + '</td></tr>';
+            + '</td><td class="mono">' + n(w.both) + ' whole'
+            + (w.one ? '<br>' + n(w.one) + ' with one colour left' : '') + '</td><td>' + esc(st) + '</td></tr>';
         }).join('') + '</tbody></table>';
     }
     html += '</div></div>';

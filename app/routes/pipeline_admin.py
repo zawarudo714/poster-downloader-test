@@ -467,7 +467,7 @@ def api_quotes(
             "name": a.name, "enabled": bool(a.is_enabled),
             "available": P.account_is_available(a),
             "used": quota["used"], "limit": quota["limit"],
-            "whole_quotes_waiting": P.quotes_waiting_to_release(db, a.id, project),
+            "quotes_waiting": P.quotes_waiting_by_colours(db, a.id, project),
             "released": P.release_guard_open(db, a.id, project),
         })
     return JSONResponse({
@@ -477,6 +477,8 @@ def api_quotes(
         # Readable "working on": a count, and the titles the site knows.
         "working_on": QV.working_on(db, Q.runner_status()),
         "stages": c,
+        **{k: v for k, v in Q.page_counts(db, project).items()
+           if k in ("waiting_import", "rerendering")},
         "release_min": minimum,
         "accounts": accounts,
         "storage_problem": Q.storage_problem(db, project),

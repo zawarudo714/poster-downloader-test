@@ -73,3 +73,11 @@ time of day and always 100 more the next morning, so the allowance
 resets like a day, not 24 hours after the last upload. Watch 9 Dec 2026:
 Inner Eye Press put 95 up on 8 Dec 14:00-21:36 Nairobi and up to 100 on
 9 Dec from 10:04 (v331); a log-out that day would say otherwise.
+`MEASURED 2026-12-09`: the profile `infinite-images` ("Joined 2026", 56,175
+images) is listed under FineArtAmerica's **Brands** (breadcrumb Home >
+Brands), not as an ordinary member, and sells under artist names such as
+"Vintage Travel Posters". Its public pages stop at page 50 (2,400 images).
+A sample of 261 of those 2,400 had only 17 distinct upload dates (6 Apr
+to 12 Oct 2026), with 35 of the sample on each of 6 Apr, 11 Apr and 22 Apr:
+it uploads in bulk dumps of likely thousands per day. That says nothing
+about an ordinary member's limit; a brand account's rules are unknown (`LEAD`).

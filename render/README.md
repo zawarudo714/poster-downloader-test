@@ -20,6 +20,11 @@ The runner's docstring lists every folder and file.
 - **Paused:** rendering waits when 200 finished quotes still hold full-size files on the server (the site importer
   pushes them to the Storage Box and deletes them) or when less than 15 GB is free. Re-render requests still run.
   Fix the importer, and the runner goes on by itself.
+- **Stuck (v332):** an engine run that prints nothing for 15 minutes (`STALL_S`) is stopped with its browsers and its
+  quotes are tried once more. The log says "engine silent for 15 min". Usual reason: the 2 GB cap killed a browser
+  (`dmesg -T | grep "Killed process"`). A quote that fails twice is listed as `given_up` in `runner_status.json`
+  and on Diagnostics. A restart never counts as a try, so `docker compose -p poster restart render` is always safe.
+  Test: `tools/test_quotes_runner_stall.py`.
 - **Dislikes (v326):** `avoid.json` holds each quote's avoid list (the site writes it on RE-RENDER); every render and
   newlook of that quote gets it as the CSV's `avoid` column. `avoid_menu.json` is the package's `avoid.py menu`,
   rewritten once per package. A newlook that gives no new version writes `rerender_failed.csv`; the site then puts the

@@ -95,6 +95,44 @@ after = L.load(led_path)["batch"]
 ok(queue_first and after[:len(queue_first)] == queue_first,
    f"the next plain fetch still takes the queue's unfinished designs first ({queue_first} -> {after})")
 
+# A fetch that dies halfway (2026-12-09: 30 asked, died in the 5th, and the
+# window said "waiting 0"): what was copied is recorded, no half picture looks
+# ready, and the next fetch takes the same designs and copies only the rest.
+f2, l2, real_copy, copies = tmp / "out2", tmp / "ledger2.json", L.shutil.copyfile, []
+fetch2 = lambda n, rows: L.fetch(n, f2, ready=rows, root=root, ledger_path=l2, emit=quiet)
+def dies_in_the_5th(src, dst):
+    copies.append(Path(src).name)
+    if len(copies) == 5:
+        Path(dst).write_bytes(b"j")
+        raise SystemExit("the window was killed")
+    return real_copy(src, dst)
+def counted(src, dst):
+    copies.append(Path(src).name)
+    return real_copy(src, dst)
+plan, _ = L.pick(L.load(l2), ready, 30, manual)
+L.shutil.copyfile = dies_in_the_5th
+try:
+    fetch2(30, ready); died = False
+except SystemExit:
+    died = True
+led = L.load(l2)
+ok(died and led["batch"] == plan[:4] and L.summary(led)["waiting"] == 4,
+   f"a fetch that dies in the 5th file keeps the 4 before it ({led['batch']})")
+ok(len(list(f2.glob("*.jpg"))) == 4, "the half-copied 5th file does not look like a finished picture")
+l2.unlink()                        # the real case: 4 whole files and an empty one, none recorded
+(f2 / "Place 6.jpg").write_bytes(b"")
+copies.clear()
+L.shutil.copyfile = counted
+fetch2(30, ready)
+led = L.load(l2)
+ok(led["batch"] == plan and len(copies) == 26 and all(Path(d["file"]).read_bytes() == b"jpg"
+                                                     for d in led["designs"].values()),
+   f"the next fetch gives the same 30, whole, and copies only the 26 not here ({len(copies)} copied)")
+copies.clear()
+fetch2(30, [{**r, "processed_image_id": 5001} if r["saved_poster_id"] == 1 else r for r in ready])
+ok(copies == ["1.jpg"], f"a picture re-made on the server is copied again, the rest are not ({copies})")
+L.shutil.copyfile = real_copy
+
 # Shops (2026-11-26): fill shop A to its cap, then B. Old uploads with no
 # shop belong to the first shop; by_hand designs count too.
 shops = [{"name": "A", "id": "a", "cap": 4, "by_hand": 1}, {"name": "B", "id": "b", "cap": 2}]

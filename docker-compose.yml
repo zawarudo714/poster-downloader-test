@@ -60,6 +60,8 @@ services:
   render:
     build: ./render
     restart: unless-stopped
+    # Reaps the engine's ended browser processes: 738 had piled up in 26 hours (2026-12-10).
+    init: true
     cpus: 1.0
     mem_limit: 2g
     memswap_limit: 2g

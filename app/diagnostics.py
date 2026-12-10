@@ -4159,7 +4159,55 @@ def check_quote_pairs_are_whole(db: Session, scope: Scope) -> CheckResult:
     )
 
 
+# The longest healthy chunk took 16 minutes (MEASURED 2026-12-10, 123 runs)
+# and a stuck one is stopped after 15 silent minutes, so an hour without a
+# new report means the renderer itself is down or stuck.
+RENDERER_QUIET_S = 3600
+
+
+def check_quote_renderer_moves(db: Session, scope: Scope) -> CheckResult:
+    """
+    INVARIANT (2026-12-10): the quote renderer reports at least once an hour,
+    and gives no quote up.
+
+    On 2026-12-09 it stood still for 12 hours while every screen said
+    "rendering", and 5 quotes had been given up without a word. The owner
+    found the first; nobody could have found the second. The report's age
+    is the FILE's clock: the renderer writes its time in its own zone.
+    """
+    import time
+    from . import quotes as Q
+    from .quotes_view import is_quotes
+    key, name = "quote_renderer_moves", "The quote renderer is working"
+    if scope.project is not None and not is_quotes(scope.project):
+        return _skipped(key, name, "This project's posters do not come from the quote renderer.")
+    try:
+        age = time.time() - (Q.QUOTES_DIR / "runner_status.json").stat().st_mtime
+    except OSError:
+        return _skipped(key, name, "The quote renderer has never run here.")
+    st = Q.runner_status()
+    found = []
+    if age > RENDERER_QUIET_S:
+        found.append(Finding(f"The renderer last reported {age / 3600:.1f} hours ago",
+                             f"it said: {st.get('state') or 'nothing'}", "/admin/pipeline"))
+    stuck = len(found)
+    given_up = st.get("given_up") or []
+    found += [Finding(f"Given up after two tries: {pid}", "it will not render again by itself",
+                      "/admin/pipeline") for pid in given_up[:MAX_ROWS]]
+    return _result(
+        key,
+        "The quote renderer has stopped" if stuck
+        else f"The quote renderer gave up {len(given_up)} quote(s)" if given_up else name,
+        "The renderer reports every few minutes while it works and every minute "
+        "while it has nothing to do. No report for an hour means nothing is being "
+        "rendered. A quote it gave up failed twice and stays without a poster. "
+        "Tell me; do not fix it by hand.",
+        "error" if stuck else "warn" if given_up else "ok", found, stuck + len(given_up),
+    )
+
+
 CHECKS: list[Callable[[Session, "Scope"], CheckResult]] = [
+    check_quote_renderer_moves,
     check_quote_pairs_are_whole,
     check_reedit_old_files_untouched,
     check_batch_claims_have_an_open_batch,

@@ -450,6 +450,24 @@ ok(r.severity == "error", "sabotage (colours disagree): red")
 pic.review_status = was; db.flush()
 r = D.check_quote_pairs_are_whole(db, scope)
 ok(r.severity == "ok", "restored: green again")
+# The renderer check (2026-12-10: it stood still for 12 hours and every screen said "rendering").
+_st, _was_dir = QD / "runner_status.json", Q.QUOTES_DIR
+_was_st = _st.read_bytes() if _st.exists() else None
+Q.QUOTES_DIR = QD
+_st.write_text('{"state": "rendering", "given_up": []}', encoding="utf-8")
+r = D.check_quote_renderer_moves(db, scope)
+ok(r.severity == "ok" and r.count == 0, f"quote_renderer_moves green on a fresh report: {r.title}")
+os.utime(_st, (_st.stat().st_mtime - 2 * 3600,) * 2)
+r = D.check_quote_renderer_moves(db, scope)
+ok(r.severity == "error" and "2.0 hours" in str(r.findings), f"a 2-hour-old report: red ({r.title})")
+_st.write_text('{"state": "rendering", "given_up": ["a-1", "b-2"]}', encoding="utf-8")
+r = D.check_quote_renderer_moves(db, scope)
+ok(r.severity == "warn" and r.count == 2, f"given-up quotes are named: {r.title}")
+_st.unlink()
+ok(D.check_quote_renderer_moves(db, scope).skipped, "a site that never had the renderer: does not apply")
+if _was_st is not None:
+    _st.write_bytes(_was_st)
+Q.QUOTES_DIR = _was_dir
 # worker_agent_current: this test's fake node has no agent version.
 reds = [f"{k}: {v}" for k, v in diagnostics_reds().items()
         if k not in BASELINE and k != "worker_agent_current"]

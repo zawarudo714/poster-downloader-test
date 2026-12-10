@@ -23,7 +23,8 @@ Folders (host /opt/poster/data/quotes = /data/quotes here = /app/data/quotes in 
 Each turn: (1) re-render requests first (`newlook`); (2) else the next CHUNK not-yet-finished quotes (`render` on a
 small CSV, so a request waits one chunk at most); (3) every new done.csv line: fit_size both JPGs (50,000,000 byte
 limit), previews, move to ready/, then the ready.csv line. A quote that ends a chunk unfinished (technical errors) is
-tried once more later (TRIES); the engine's own needs-a-look/failed lists are never shown.
+tried once more later (TRIES), then given up and named in runner_status.json (`given_up`); the engine's own
+needs-a-look/failed lists are never shown. An engine run that prints nothing for STALL_S is stopped (2026-12-10).
 """
 import csv
 import datetime
@@ -31,8 +32,10 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -55,6 +58,9 @@ PREVIEW_W = 1200
 KINDS = ("white.jpg", "black.jpg", "white-text.png", "black-text.png")
 READY_FIELDS = ["id", "number", "quote_id", "version", "finished", "folder"]
 IDLE_S = 60
+STALL_S = 15 * 60              # an engine run silent this long is stuck. MEASURED 2026-12-10 over 123 runs: the longest
+                               # silence of a healthy run was 164 s
+STALLED = -99                  # engine()'s exit code for a run it stopped
 MAX_UNPUSHED = 200             # finished quotes holding full-size files on the server (about 6-12 GB)
 MIN_FREE = 15e9                # bytes free on the server disk below which rendering waits
 ONCE = os.environ.get("QUOTES_ONCE") == "1"      # tests: stop at the first idle turn
@@ -88,6 +94,7 @@ def status(state, **kw):
     s = load(STATUS, {})
     if state != "paused":
         s.pop("reason", None)
+    s.pop("given_up", None)
     s.update(kw, at=now(), done=len(read_csv(OUT / "done.csv")), ready=max(0, len(read_csv(READY))),
              needs_look=len(read_csv(OUT / "needs-a-look.csv")), failed=len(read_csv(OUT / "failed.csv")),
              state=state)
@@ -97,17 +104,78 @@ def status(state, **kw):
             s["total"] = len(ids)
             # quotes, not done lines: a re-render adds a line, and a quote that left the catalogue no longer counts
             s["done"] = len({r["id"] for r in read_csv(OUT / "done.csv")} & ids)
+            s["given_up"] = sorted(i for i, n in load(STATE, {}).get("runs", {}).items()
+                                   if n >= TRIES and i in ids - finished_ids())
         except Exception:                                     # a count must never stop the loop
             pass
     save(STATUS, s)
     print(f"{s['at']} {state} {kw if kw else ''}", flush=True)
 
 
+def finished_ids():
+    return {r["id"] for n in ("done.csv", "needs-a-look.csv", "failed.csv") for r in read_csv(OUT / n)}
+
+
+def kill_tree(pid):
+    """Stop a process and everything under it. By parent, not by process group: Playwright starts each browser in a
+    group of its own, so killing the engine's group would leave the browsers holding the container's 2 GB."""
+    if os.name == "nt":                                       # tests on the owner's machine
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
+        return
+    kids = {}
+    for p in Path("/proc").iterdir():
+        if p.name.isdigit():
+            try:
+                ppid = int((p / "stat").read_text().rsplit(")", 1)[1].split()[1])
+            except (OSError, IndexError, ValueError):
+                continue                                      # it ended while we looked
+            kids.setdefault(ppid, []).append(int(p.name))
+    tree = [pid]
+    for p in tree:                                            # grows as it goes: children, then theirs
+        tree += kids.get(p, [])
+    for p in tree:
+        try:
+            os.kill(p, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
 def engine(*args):
-    """One engine command, in the engine folder, its output into our log. Returns the exit code."""
+    """One engine command, in the engine folder, its output into our log. Returns the exit code, or STALLED for a run
+    that went silent and was stopped. When the container's memory cap kills one of the engine's browsers, the engine
+    usually recovers, but on 2026-12-09 it waited for the dead one for 12 hours and nothing rendered."""
     cmd = [sys.executable, "-I", "engine/server.py", *args, "--workers", "1", "--scale", SCALE]
     print(now(), "engine:", " ".join(cmd[2:])[:300], flush=True)
-    return subprocess.run(cmd, cwd=ENGINE).returncode
+    return run_watched(cmd, ENGINE)
+
+
+def run_watched(cmd, cwd):
+    p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                         encoding="utf-8", errors="replace")
+    heard = [time.monotonic()]
+
+    def relay():
+        for line in p.stdout:
+            heard[0] = time.monotonic()
+            print(line, end="", flush=True)
+
+    reader = threading.Thread(target=relay, daemon=True)
+    reader.start()
+    while True:
+        try:
+            rc = p.wait(timeout=min(5, STALL_S))
+            break
+        except subprocess.TimeoutExpired:
+            quiet = time.monotonic() - heard[0]
+            if quiet >= STALL_S:
+                print(now(), f"engine silent for {quiet / 60:.0f} min: stopped, its unfinished quotes are tried again",
+                      flush=True)
+                kill_tree(p.pid)
+                p.wait()
+                rc = STALLED
+                break
+    reader.join(timeout=10)                                   # the last lines; never wait on a pipe a stray child holds
+    return rc
 
 
 def lock_ok():
@@ -244,6 +312,8 @@ def why_no_version(pid, rc):
         for r in read_csv(OUT / n):
             if r.get("id") == pid:
                 return f"{n[:-4]}: {r.get('why') or r.get('warn') or 'no reason given'}"
+    if rc == STALLED:
+        return f"the engine got stuck and was stopped after {STALL_S // 60} silent minutes"
     return f"the engine stopped with exit {rc}" if rc else "the engine gave no new version"
 
 
@@ -403,19 +473,22 @@ def do_chunk(state):
     if why:
         status("paused", reason=why)
         return False
-    finished = {r["id"] for n in ("done.csv", "needs-a-look.csv", "failed.csv") for r in read_csv(OUT / n)}
-    tried = state.setdefault("tried", {})
+    finished = finished_ids()
+    # Runs that ENDED (or got stuck), counted after the run. The old count, `tried`, went up before it, so two
+    # restarts of this container gave a quote up that was never at fault: 5 quotes by 2026-12-10.
+    state.pop("tried", None)
+    runs = state.setdefault("runs", {})
     for b in batches():
         rows, hdr = batch_rows(b)
-        todo = [i for i in rows if i not in finished and tried.get(i, 0) < TRIES][:CHUNK]
+        todo = [i for i in rows if i not in finished and runs.get(i, 0) < TRIES][:CHUNK]
         if not todo:
             continue
-        for i in todo:
-            tried[i] = tried.get(i, 0) + 1
-        save(STATE, state)
         status("rendering", batch=b.name, current=todo)
         rc = engine("render", str(write_chunk(*with_avoid(todo, rows, hdr), "chunk.csv")), str(OUT))
         print(now(), f"chunk exit {rc}", flush=True)
+        for i in todo:
+            runs[i] = runs.get(i, 0) + 1
+        save(STATE, state)
         harvest(state)
         return True
     return False

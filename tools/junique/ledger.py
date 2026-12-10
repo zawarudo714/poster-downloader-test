@@ -181,6 +181,7 @@ def fetch(n: int, folder: Path = DEFAULT_FOLDER, *, ready: list[dict] | None = N
             d = led["designs"][key] = {"saved_poster_id": spid, "seq": led["next_seq"],
                                        "status": "fetched", "tries": 0}
             led["next_seq"] += 1
+        remade = d.get("processed_image_id") not in (None, src_row["processed_image_id"])
         d.update(title=src_row["title"], processed_image_id=src_row["processed_image_id"],
                  storage_path=src_row["storage_path"])
         name = safe_name(d["title"])
@@ -196,13 +197,27 @@ def fetch(n: int, folder: Path = DEFAULT_FOLDER, *, ready: list[dict] | None = N
             emit(f"MISSING  {d['title']}  ({src})")
             missing += 1
             continue
-        shutil.copyfile(src, dst)
+        size = src.stat().st_size
+        here = not remade and dst.is_file() and dst.stat().st_size == size
+        if not here:
+            # Under another name until it is whole, so a fetch that dies
+            # never leaves half a picture that looks ready.
+            part = dst.with_name(dst.name + ".part")
+            shutil.copyfile(src, part)
+            if part.stat().st_size != size:
+                raise RuntimeError(f"{d['title']}: the copy from S: is not whole. Press Fetch again; "
+                                   "the files already here are kept.")
+            os.replace(part, dst)
         d.update(file=str(dst), fetched_at=now())
         if d["status"] != "failed":
             d["status"] = "fetched"
         batch.append(spid)
         copied += 1
-        emit(f"OK       {d['title']}  ({dst.stat().st_size / 1e6:.1f} MB)")
+        # Recorded file by file: on 2026-12-09 a fetch of 30 died at the 5th
+        # and the window then said "waiting 0", because only the end was saved.
+        led.update(batch=batch, folder=str(folder))
+        save(led, ledger_path)
+        emit(f"OK       {d['title']}  ({size / 1e6:.1f} MB{', already here' if here else ''})")
     led["batch"] = batch
     led["folder"] = str(folder)
     save(led, ledger_path)

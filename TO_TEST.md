@@ -1577,6 +1577,13 @@ Clicked live by Claude on 2026-12-09, without saving: the box opens on a new mar
 - SAVE. When the new version arrives, it has none of the ticked things. Re-render it again: the box shows the old ticks already ticked under "Already avoided on this quote".
 - If the engine finds no look left, the start screen says so in red, the old poster is back on the approve page, and that re-render's ticks are taken off.
 
+## 133. QUOTE POSTERS: SPACING AND "MORE QUOTES TO APPROVE" — v334, node 1.40.0
+
+- Copy the node first (not while it is uploading). The Nodes tab then says 1.40.0.
+- After the next run, open the shop page: White and Black take turns, and a quote's two colours have at least 20 posters between them. Posters that were already up before do not move.
+- Quotes Pipeline page, ON THE SITE: "More quotes to approve before 10:00 tomorrow, to fill the day". Approve some quotes and press REFRESH: the number goes down.
+- If UPLOADS says "waiting for more approved quotes", posters are waiting only for the spacing. Approving more quotes lets them go.
+
 ## NOT ON THIS LIST, ON PURPOSE
 
 **Re-importing the catalogue.** No longer needed at all — corrected

@@ -246,32 +246,39 @@ def signed_out_page(page_source: str) -> bool:
     return SIGNED_OUT_LINK in (page_source or "")
 
 
-def pick_next(pending: list, last_ok: Optional[dict],
-              last_try: Optional[dict]) -> Optional[int]:
+def pick_next(pending: list, recent: list, gap: int = 1) -> Optional[int]:
     """
     Which of the items still to upload goes next: its place in `pending`, or
-    None when every one left is the other colour of the quote that would sit
-    right before it on the account's page.
+    None when the spacing lets none of them go (they wait for the next batch).
 
-    NEVER A QUOTE'S TWO COLOURS SIDE BY SIDE (owner, 2026-12-08). The server
-    already orders a batch that way (quotes.alternate_colours), but a FAILED
-    upload in the middle closes the gap: Einstein #B, (Nietzsche #W fails),
-    Einstein #W lands right after its partner. So before each upload the node
-    looks again, against the last poster that went live and the last one it
-    tried (a failure FineArtAmerica kept after all would sit there too).
+    `recent` is the top of the account's page, oldest first, from the server
+    and then kept up by the upload loop: {master_id, variant, live}. Two hard
+    rules (owner, 2026-12-08 and 2026-12-10), the server's own
+    (quotes.order_spaced):
 
-    The server's order is kept wherever it can be: the first item that is not
-    a partner AND is the other colour than the last live one, else the first
-    that is not a partner. An item with no variant (travel) is never held.
+      1. never the same colour as the last live poster;
+      2. at least `gap` live posters between a quote's two colours. A FAILED
+         upload keeps its partner away too (FineArtAmerica sometimes keeps
+         one), but does not count as a poster in between.
+
+    The server orders each batch that way already, but every failure in the
+    middle closes a gap by one and leaves an extra poster of one colour, so
+    the node looks again before each upload. The server's order is kept
+    wherever it can be. An item with no variant (travel) is never held.
     """
-    avoid = {it.get("master_id") for it in (last_ok, last_try)
-             if it and it.get("variant")}
-    allowed = [k for k, it in enumerate(pending)
-               if not (it.get("variant") and it.get("master_id") in avoid)]
-    if not allowed:
-        return None
-    colour = (last_ok or {}).get("variant")
-    return next((k for k in allowed if pending[k].get("variant") != colour), allowed[0])
+    near, between, last = {}, 0, None
+    for e in reversed(recent):
+        near.setdefault(e.get("master_id"), set()).add(e.get("variant"))
+        if e["live"]:
+            last = e.get("variant") if between == 0 else last
+            between += 1
+            if between >= gap:
+                break
+    for k, it in enumerate(pending):
+        v = it.get("variant")
+        if not v or (v != last and not (near.get(it.get("master_id"), set()) - {v, None})):
+            return k
+    return None
 
 
 class UploadError(RuntimeError):
@@ -1360,7 +1367,7 @@ class UploadStage:
             self.client.job_log(
                 job_id,
                 f"Uploading {len(items)} image(s) to {account['name']} "
-                f"· {quota.get('remaining')} left of {quota.get('limit')} in 24 hours",
+                f"· {quota.get('remaining')} left of {quota.get('limit')} today",
                 progress=2,
             )
 
@@ -1417,23 +1424,27 @@ class UploadStage:
                 return {"claimed": len(items), "uploaded": 0,
                         "failed": len(items), "account": account["name"]}
 
-            # In the server's order, except that a quote's two colours never
-            # go up side by side, however the failures fall (pick_next).
+            # In the server's order, except where a failure would break the
+            # spacing of the quote posters' colours (pick_next).
             pending = list(items)
-            last_ok = last_try = None
+            recent = list(claim.get("recent") or [])
+            pair_gap = int(claim.get("pair_gap") or 1)
             index = 0
             while pending:
-                k = pick_next(pending, last_ok, last_try)
+                k = pick_next(pending, recent, pair_gap)
                 if k is None:
                     # Left "uploading": the server puts them back in the
                     # queue at this node's next ask (release_node_leftovers)
-                    # and orders them away from their partners there.
+                    # and orders them again there, with everything waiting.
                     uploader.emit(
-                        f"  ! {len(pending)} left for the next run: each would go up "
-                        "right next to its own quote's other colour", level="warn")
+                        f"  {len(pending)} left for the next batch, to keep the "
+                        "colours taking turns and each quote's two colours apart")
                     break
                 item = pending.pop(k)
-                last_try = item
+                # Counts as a failure until it is live (the `else` below).
+                spot = {"master_id": item.get("master_id"),
+                        "variant": item.get("variant"), "live": False}
+                recent.append(spot)
                 index += 1
                 progress = 10 + int(index / len(items) * 88)
                 uploader.emit(
@@ -1491,7 +1502,7 @@ class UploadStage:
                     # FAILED, and the next run listed it a second time.
                     uploaded += 1
                     in_a_row = 0
-                    last_ok = item
+                    spot["live"] = True
                     if not self._send_receipt(item["tracking_id"]):
                         uploader.emit(
                             "The server is not taking upload receipts. Stopping "

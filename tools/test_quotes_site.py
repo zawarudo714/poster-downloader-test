@@ -340,6 +340,9 @@ ok(out["parked"] == 0 and out["rerun"] == 1
    "a quote re-rendered 3 times still gets a new look (no limit)")
 
 # ── UPLOAD ──────────────────────────────────────────────────────────────
+# With three quotes the real spacing (20 posters between a quote's two colours) lets only three posters go; the
+# order is tested with a spacing of 1 here and with the real one in test_quote_pairs_apart.py.
+Q.PAIR_GAP = 1
 v2 = {p.saved_poster_id: p.id for p in cur}
 w2 = next(pid for spid, pid in v2.items()
           if db.query(M.SavedPoster).get(spid).variant == "W")
@@ -351,7 +354,7 @@ db.commit()
 ok(P.quotes_waiting_to_release(db, acct.id, proj) == 2, "a half-approved quote does not count as waiting")
 P.set_setting(db, "quotes_min_release", 1, project=proj, by="t"); db.commit()
 got = P.claim_upload_batch(db, node="n"); db.rollback()
-ok(len(got["items"]) == 4 and all("2-white" not in i["storage_path"] for i in got["items"]),
+ok(len(got["items"]) == 2 and all("2-white" not in i["storage_path"] for i in got["items"]),
    "pair rule: the lone approved colour is not claimed")
 db.query(M.ProcessedImage).filter_by(id=w2).update({"review_status": "pending"}); db.commit()
 decide({"processed_id": w2, "action": "approve"})
@@ -385,6 +388,7 @@ _fake = [(None, _NS(master_title_id=-1 - k, variant=v), None, None)
 _got = [r[1].variant for r in Q.alternate_colours(db, _fake, acct.id, proj)]
 ok(_got[:4] == ["W", "B", "W", "B"] or _got[:4] == ["B", "W", "B", "W"],
    f"with a run of one colour waiting, the other colour is picked between them: {_got}")
+ok(got["pair_gap"] == 1 and isinstance(got["recent"], list), "the spacing is sent to the node with its batch")
 item = got["items"][0]
 ok(item["remote_title"] == "Frank Zappa - So Many Books Quote Poster #W",
    f"title is faa_title + ' #W': {item['remote_title']!r}")

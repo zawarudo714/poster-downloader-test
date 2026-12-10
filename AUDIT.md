@@ -207,6 +207,8 @@ routes, and has positive controls on travel). Sabotage-tested 2026-12-08.
 | Title List · worker status filter and bulk status | **REMOVED for quotes**; empty hidden hooks keep `admin_master.js` working |
 | Pipeline · register node · CAN RUN PHOTOSHOP | **HIDDEN for quotes**; the box stays ticked, so a node registered here equals one from travel |
 | All Projects · Quote Posters card | OK — shows RENDERED (n / total), AWAITING YOU (equals the Approve Artwork badge), TO UPLOAD, LIVE. Travel's card unchanged |
+| Pipeline · More quotes to approve before 10:00 tomorrow, to fill the day | OK (v334) — read only, opens the approve page. Counted by `quotes.approve_more`: the real queue, the rest of today, the next run, the 20-poster spacing, 10% for failures. "0, enough are ready" when none are needed |
+| Pipeline · UPLOADS column | OK — released; held until N quotes wait; waiting for more approved quotes (the spacing, v334); paused; switched off |
 | Pipeline · Working on | OK — "N quotes" plus each known title on its own line; never raw ids |
 | Kept for quotes | PAUSE NEW WORK, RUN UPLOAD NOW, node status, Nodes, marketplace accounts, upload settings, page selectors, timings |
 

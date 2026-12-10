@@ -62,10 +62,21 @@
       + (r.last_error ? '<pre class="quotes-runner-error" style="white-space:pre-wrap;max-height:160px;overflow:auto;font-size:12px">' + esc(r.last_error) + '</pre>' : '')
       + '</div>';
 
+    // How many more quotes to approve so the next daily run is full. One line
+    // per upload account (named only when there are several).
+    var accts = d.accounts || [];
+    var need = accts.filter(function (a) { return a.approve; }).map(function (a) {
+      var p = a.approve;
+      return row('More quotes to approve before ' + p.before + ', to fill the day ('
+        + n(p.limit) + ' uploads' + (accts.length > 1 ? ', ' + a.name : '') + ')',
+        p.more ? n(p.more) : '0, enough are ready', p.more ? '/admin/pipeline/review' : '');
+    }).join('');
+
     // ── On the site ─────────────────────────────────────────────────────
     html += '<div><h4>ON THE SITE</h4><table class="data-table"><tbody>'
       + row('Quotes imported', n(s.imported), '/admin/master')
       + row('Quotes waiting for your review', n(s.waiting_review), '/admin/pipeline/review')
+      + need
       + (s.parked ? row('Quotes set aside (old re-render limit)', n(s.parked)) : '')
       + row('Quotes approved (uploaded ones included)', n(s.approved))
       + row('Quotes being re-rendered', n(d.rerendering))
@@ -81,7 +92,6 @@
       + row(PD.Nouns + ' whose upload failed (see the NEEDS ATTENTION tab)', n(up.failed))
       + '</tbody></table>';
 
-    var accts = d.accounts || [];
     html += '<p class="muted" style="margin-top:8px">Quotes: start uploading at <strong>'
       + n(d.release_min) + '</strong> whole quotes'
       + (Number(d.release_min) <= 1 ? ' (the minimum is off)' : '')
@@ -96,7 +106,9 @@
           var w = a.quotes_waiting || {};
           var st = !a.enabled ? 'switched off'
             : !a.available ? 'paused'
-            : a.released ? 'released' : 'held until ' + n(d.release_min) + ' quotes wait';
+            : !a.released ? 'held until ' + n(d.release_min) + ' quotes wait'
+            : a.approve && a.approve.spacing ? 'waiting for more approved quotes (keeps the two colours of a quote apart)'
+            : 'released';
           return '<tr><td>' + esc(a.name) + '</td><td class="mono">' + n(a.used) + ' / ' + n(a.limit)
             + '</td><td class="mono">' + n(w.both) + ' whole'
             + (w.one ? '<br>' + n(w.one) + ' with one colour left' : '') + '</td><td>' + esc(st) + '</td></tr>';

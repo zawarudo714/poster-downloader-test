@@ -5,6 +5,12 @@ A replaced decision stays here, marked SUPERSEDED, never deleted.
 Older decisions are tagged `DECIDED <date>` where they apply (in the docs and
 in `AUDIT.md`); search for `DECIDED` to find them.
 
+- 2026-12-10 · Quote posters: at least 20 posters between a quote's two
+  colours, and never two of one colour in a row (v334, node 1.40.0). Hard
+  rules: a poster that may not go waits, if need be until more quotes are
+  approved. The quotes Pipeline page says how many more to approve before
+  the next run to fill the day · owner: "Yes, build both" ·
+  `quote_engine/DECISIONS.md`, `quotes.order_spaced`, `quotes.approve_more`
 - 2026-12-09 · The daily upload limit counts from midnight Nairobi, not
   the last 24 hours (v331). Each account's run starts at its set time
   (Inner Eye Press 10:00) and uploads until 100 or an empty queue.

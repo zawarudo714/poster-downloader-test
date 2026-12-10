@@ -4205,6 +4205,30 @@ def _paired_project(db: Session, project: Project) -> bool:
         MasterTitle.project_id == project.id, SavedPoster.variant.isnot(None)).first() is not None
 
 
+def quotes_queue(db: Session, account_id: int, project: Project) -> list[tuple]:
+    """Every approved quote poster still to go live on this account, in upload
+    order: (quote's title id, variant, upload status). The claim's own rules."""
+    return [tuple(r) for r in
+            db.query(SavedPoster.master_title_id, SavedPoster.variant, UploadTracking.status)
+              .select_from(UploadTracking)
+              .join(SavedPoster, UploadTracking.saved_poster_id == SavedPoster.id)
+              .join(ProcessedImage, UploadTracking.processed_image_id == ProcessedImage.id)
+              .filter(UploadTracking.account_id == account_id,
+                      UploadTracking.project_id == project.id,
+                      UploadTracking.status.in_(("pending", "failed", "uploading")),
+                      SavedPoster.deleted_at.is_(None),
+                      SavedPoster.variant.isnot(None),
+                      or_(SavedPoster.pipeline_status.is_(None),
+                          SavedPoster.pipeline_status != "unusable"),
+                      ProcessedImage.is_current == 1,
+                      ProcessedImage.review_status == "approved",
+                      or_(UploadTracking.status == "uploading",
+                          UploadTracking.attempts < int(get_setting(
+                              db, "upload_max_attempts", project=project))),
+                      _pair_released())
+              .order_by(SavedPoster.upload_seq.asc().nullslast(), UploadTracking.id.asc())]
+
+
 def quotes_waiting_by_colours(db: Session, account_id: int, project: Project) -> dict:
     """
     Approved quotes with an upload row waiting on this account: `both` =
@@ -4269,6 +4293,7 @@ def claim_upload_batch(
     items, so the node needs exactly one round trip to start working and
     holds no local config of its own.
     """
+    from .quotes import PAIR_GAP, alternate_colours, recent_on_account
     reap_stale_claims(db)
     # Before anything else, and whether or not a batch is handed out: the
     # node is asking, so its last run is over (see release_node_leftovers).
@@ -4448,14 +4473,17 @@ def claim_upload_batch(
                         SavedPoster.original_save_date.asc(),
                         MasterTitle.external_id.asc().nullslast(),
                         UploadTracking.letter_index.asc())
-              # A colour-paired project (quotes) reads a few more than it
-              # takes, so the next pick can always be the other colour.
-              .limit(take * 4 + 10 if _paired_project(db, project) else take)
+              # A colour-paired project (quotes) reads more than it takes:
+              # the oldest rows can all be second colours held back by the
+              # spacing (about PAIR_GAP of them), and a window holding only
+              # those would hand out nothing while others could go.
+              .limit(take * 4 + 10 * PAIR_GAP if _paired_project(db, project) else take)
               .all()
         )
+        recent = []
         if rows and rows[0][1].variant:
-            from .quotes import alternate_colours
-            rows = alternate_colours(db, rows, account.id, project)[:take]
+            recent = recent_on_account(db, account.id)
+            rows = alternate_colours(db, rows, account.id, project, recent)[:take]
         if not rows:
             continue
 
@@ -4517,6 +4545,10 @@ def claim_upload_batch(
             "settings": upload_settings_payload(db, project=project),
             "quota": account_quota(db, account),
             "items": items,
+            # The spacing of a quote's two colours, for the node to keep
+            # when uploads fail (uploader.pick_next). Travel: empty list.
+            "recent": recent,
+            "pair_gap": PAIR_GAP,
         }
 
     return {"account": None, "items": [], "quota": None, "settings": None}

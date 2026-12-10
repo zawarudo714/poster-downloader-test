@@ -1,16 +1,20 @@
 """
-Behaviour test: A QUOTE'S TWO COLOURS NEVER GO UP SIDE BY SIDE (owner,
-2026-12-08: "whatever upload failure etc, they should never be side by side").
+Behaviour test: HOW THE QUOTE POSTERS' COLOURS ARE SPACED on the account's
+page (owner, 2026-12-08: a quote's two colours "should never be side by
+side, whatever upload failure"; 2026-12-10: at least 20 posters between them,
+and never two of one colour in a row).
 
-Every way it could happen, and the layer that stops it:
-  1. the batch order itself              server  quotes.alternate_colours
-  2. a batch starting with the partner
-     of the account's last live poster   server  quotes.last_on_account
-  3. a failed upload in the middle        node    uploader.pick_next
-  4. a failure FAA kept after all         both    (the last FAILED quote is avoided too)
-  5. only partners left                   both    they wait for the next batch
-  6. anything else                        watch   diagnostics.check_quote_pairs_apart
-Plus thousands of random batches with random failures (seeded, repeatable).
+Every way it could break, and the layer that stops it:
+  1. the batch order itself              server  quotes.order_spaced
+  2. what is already on the page         server  quotes.recent_on_account
+  3. failed uploads inside a batch        node    uploader.pick_next
+  4. a failure FAA kept after all         both    (it keeps its partner away too)
+  5. nothing allowed is left              both    the rest waits
+  6. anything else                        watch   diagnostics.check_quote_colours_spaced,
+                                                  check_quote_pairs_apart
+Plus whole simulated weeks: real claims of 40, random failures, the node's
+own picker, new quotes arriving (seeded, repeatable). And the Pipeline
+page's "more quotes to approve" number (quotes.approve_more).
 
 Throw-away SQLite database; never touches poster.db or a marketplace.
     python tools/test_quote_pairs_apart.py
@@ -85,153 +89,210 @@ def order(rows):
     return " ".join(f"{r[1].master_title_id}{r[1].variant}" for r in rows)
 
 
-def side_by_side(seq, before=None):
-    """Any two neighbours (seq = [(quote, variant)]) of one quote, incl. `before`."""
-    full = ([before] if before else []) + seq
-    return any(a[1] and b[1] and a[0] == b[0] for a, b in zip(full, full[1:]))
+def faults(page, gap=None):
+    """Broken rules on a page = [(quote, variant)], oldest first."""
+    gap = Q.PAIR_GAP if gap is None else gap
+    out = []
+    for i, (q, v) in enumerate(page):
+        if i and v and page[i - 1][1] == v:
+            out.append(("colour", i))
+        if any(page[j][0] == q and page[j][1] != v for j in range(max(0, i - gap), i)):
+            out.append(("gap", i))
+    return out
 
 
-# ── 1 · the batch order ──────────────────────────────────────────────────
+def pairs(quotes):
+    return [(q, v) for q in quotes for v in (("W", "B") if q % 2 else ("B", "W"))]
+
+
+L = lambda q, v, live=True: {"master_id": q, "variant": v, "live": live}
+two = lambda seq: [x[:2] for x in seq]
+ok(Q.PAIR_GAP == 20, "the spacing is 20 posters (owner, 2026-12-10)")
+
+# ── 1 · the order ────────────────────────────────────────────────────────
+got = two(Q.order_spaced(pairs(range(1, 55)), []))
+ok(len(got) == 108 and not faults(got), f"54 quotes: all {len(got)} go up, every rule kept")
+where = {}
+for i, (q, v) in enumerate(got): where.setdefault(q, []).append(i)
+ok(sorted(b - a - 1 for a, b in where.values())[:1] >= [20] and sum(b - a - 1 >= 26 for a, b in where.values()) > 45,
+   "never under 20 in between, and 26 for most pairs (room for failures)")
+got = two(Q.order_spaced(pairs(range(1, 6)), []))
+ok(len(got) == 5 and not faults(got), f"5 quotes: one colour of each goes, the second colours wait ({got})")
+got = Q.order_spaced([(1, "B"), (2, "B"), (3, "B")], [L(9, "B")])
+ok(got == [], "only Blacks left after a live Black: they wait, never two in a row")
+ok(two(Q.order_spaced([(1, "B"), (2, "B"), (3, "W")], [L(9, "B")])) == [(3, "W"), (1, "B")],
+   "control: one White lets one Black follow")
+page = [L(1, "B")] + [L(100 + k, "WB"[k % 2]) for k in range(20)]
+ok(two(Q.order_spaced([(1, "W")], page)) == [(1, "W")], "20 posters in between: the partner may go")
+ok(Q.order_spaced([(1, "W")], page[:1] + page[3:]) == [], "18 in between: it waits")
+ok(Q.order_spaced([(1, "W")], page[:1] + page[2:-1] + [L(5, "B", False), page[-1]]) == [],
+   "a failed upload does not count as a poster in between")
+far = [L(1, "B")] + [L(100 + k, "WB"[k % 2]) for k in range(26)]
+ok(two(Q.order_spaced([(7, "W"), (1, "W")], far, up={1}))[0] == (1, "W"),
+   "from 26 in between, the missing second colour goes before a new quote")
+ok(two(Q.order_spaced([(7, "W"), (1, "W")], page, up={1}))[0] == (7, "W"),
+   "at only 20, a new quote goes first (room for failures)")
+ok(len(Q.order_spaced([(1, None)] * 3, [])) == 3, "posters with no colour (travel) are never held back")
+
+# ── 2 + 4 · what is on the page already ──────────────────────────────────
 clear()
-got = order(Q.alternate_colours(db, cand("1W 2B 3W 3B 2W 1B"), acc.id, proj))
-ok(got == "1W 2B 3W 1B 2W 3B",
-   f"3 quotes: colours take turns and no quote's two colours touch ({got})")
-got = order(Q.alternate_colours(db, cand("2B 14B 19W 2W 14W 19B"), acc.id, proj))
-seq = [(int(x[:-1]), x[-1]) for x in got.split()]
-ok(len(seq) == 6 and not side_by_side(seq), f"today's Einstein batch, re-ordered: {got}")
-
-# ── 2 · the account's last live poster ──────────────────────────────────
+e = live(2, "B", minutes_ago=100)
+for k in range(19):
+    live(300 + k, "WB"[k % 2], minutes_ago=90 - k)
+db.commit()
+r = Q.recent_on_account(db, acc.id, gap=20)
+ok(len(r) == 20 and r[0] == L(e, "B"), "the last live posters are read, oldest first")
+for k in range(10):
+    live(340 + k, "WB"[k % 2], minutes_ago=400 - k)
+db.commit()
+ok(len(Q.recent_on_account(db, acc.id)) == 26, "the claim reads the last 26")
+ok(order(Q.alternate_colours(db, cand(f"{e}W"), acc.id, proj)) == "", "19 since its partner: the claim holds it")
+live(330, "B", minutes_ago=1); db.commit()
+ok(order(Q.alternate_colours(db, cand(f"{e}W"), acc.id, proj)) == f"{e}W", "one more live poster and it goes")
+f = live(4, "W", minutes_ago=5, status="failed"); db.commit()
+ok(order(Q.alternate_colours(db, cand(f"{f}B 900W 901B"), acc.id, proj)) == "900W 901B",
+   "the partner of an upload that failed just now waits too")
+ok(order(Q.alternate_colours(db, cand(f"{f}W"), acc.id, proj)) == f"{f}W", "the failed one itself may be tried again")
 clear()
-e = live(2, "B", minutes_ago=1)
-ok(Q.last_on_account(db, acc.id) == ("B", {e}), "the last live poster is read from the account")
-got = order(Q.alternate_colours(db, cand(f"{e}W 5B 5W"), acc.id, proj))
-ok(not got.startswith(f"{e}W"), f"a new batch never starts with the partner of the last live poster ({got})")
-ok(got == f"5W {e}W 5B" or (got.split()[0] != f"{e}W"),
-   "it still goes in this batch, just not first")
-got = order(Q.alternate_colours(db, cand(f"{e}W"), acc.id, proj))
-ok(got == "", "only the partner is waiting: it waits for the next batch")
-got = order(Q.alternate_colours(db, cand(f"{e}W 7B"), acc.id, proj))
-ok(got == f"7B {e}W", f"one other quote is enough to go between them ({got})")
+x = live(4, "B", minutes_ago=5, status="uploading"); db.commit()
+ok(order(Q.alternate_colours(db, cand(f"{x}W"), acc.id, proj)) == "",
+   "the partner of one being uploaded by another node waits")
 
-# ── 4 · a failure after the last live poster ─────────────────────────────
+# ── 3 · the node ─────────────────────────────────────────────────────────
+I = lambda q, v: {"master_id": q, "variant": v}
+ok(U.pick_next([I(1, "B"), I(2, "B")], [L(9, "B")], 20) is None,
+   "an extra Black at the end of a batch is left for the next one (2026-12-10)")
+ok(U.pick_next([I(1, "B"), I(2, "W")], [L(9, "B")], 20) == 1, "control: a White behind it goes first")
+ok(U.pick_next([I(1, "W")], page, 20) == 0 and U.pick_next([I(1, "W")], page[:1] + page[3:], 20) is None,
+   "the node keeps the 20 as well")
+ok(U.pick_next([I(2, "W"), I(3, "W")], [L(2, "B", False), L(9, "B")], 20) == 1,
+   "the partner of a FAILED upload does not go next")
+ok(U.pick_next([{"variant": None}] * 2, [], 20) == 0, "travel items are never held back")
+rng = random.Random(5)
+for _ in range(4000):                                # one rule, written twice: they must agree
+    rec = [L(rng.randint(1, 12), rng.choice("WB"), rng.random() < .8) for _ in range(rng.randint(0, 12))]
+    pool = [(rng.randint(1, 12), rng.choice("WB")) for _ in range(rng.randint(1, 5))]
+    g = rng.randint(1, 8)
+    s, k = Q.order_spaced(pool, rec, gap=g, take=1), U.pick_next([I(*p) for p in pool], rec, g)
+    # The server may prefer another one (the wider spacing); whether ONE may go must be the same answer.
+    one = [bool(Q.order_spaced([p], rec, gap=g)) == (U.pick_next([I(*p)], rec, g) == 0) for p in pool]
+    if bool(s) != (k is not None) or not all(one):
+        ok(False, f"server and node disagree: {pool} after {rec}, gap {g}: {s} / {k}")
+ok(True, "4,000 random cases: the server and the node agree on what may go")
+
+# The node's real loop, with a pretend marketplace: what it uploads, in order.
+class FakeUp:
+    log, fail_names = [], set()
+    def __init__(self, **k): pass
+    def start(self): pass
+    login = open_work_tab = stop = start
+    def emit(self, *a, **k): pass
+    def capture_evidence(self, *a): return None
+    def upload_one(self, item, path, before_submit=None):
+        if item["tracking_id"] in self.fail_names: raise U.UploadError("no")
+        self.log.append((item["master_id"], item["variant"]))
+
+
+def node_run(items, recent, gap, fail):
+    FakeUp.log, FakeUp.fail_names = [], fail
+    cls = next(c for c in vars(U).values() if isinstance(c, type) and "run_batch" in vars(c))
+    w = cls.__new__(cls)
+    w.config, w.log = {}, lambda *a, **k: None
+    w.client = NS(claim_upload_batch=lambda **k: {
+        "account": {"name": "a", "target_site": "x", "timings": {"between_images": 0}}, "items": items,
+        "settings": {"storage_root": "."}, "quota": {}, "recent": recent, "pair_gap": gap},
+        report_upload_failure=lambda **k: None)
+    w.flush_unsent_receipts = lambda: True
+    w._resolve_image = lambda *a: Path("x"); w._before_submit = lambda *a: None
+    w._send_receipt = lambda *a: True
+    real, U.MarketplaceUploader = U.MarketplaceUploader, FakeUp
+    try: w.run_batch()
+    finally: U.MarketplaceUploader = real
+    return list(FakeUp.log)
+
+
+batch = [dict(I(q, v), tracking_id=f"{q}{v}", remote_title="t")
+         for q, v in two(Q.order_spaced(pairs(range(1, 41)), []))[:40]]
+ok(len(node_run(batch, [], 20, set())) == 40, "control: nothing fails, the whole batch of 40 goes up")
+bad = {batch[6]["tracking_id"], batch[10]["tracking_id"], batch[25]["tracking_id"]}
+got = node_run(batch, [], 20, bad)
+ok(30 <= len(got) < 37 and not faults(got), f"today's case, 3 of 40 fail: {len(got)} go up, every rule kept")
+first = [dict(I(1, "W"), tracking_id="1W", remote_title="t"), dict(I(50, "W"), tracking_id="50W", remote_title="t")]
+ok(node_run(first, [L(1, "B"), L(60, "B")], 20, set()) == [(50, "W")],
+   "the node's loop knows what the last batch put on the page")
+
+
+# ── whole weeks: claims of 40, failures, retries, new quotes ─────────────
+def week(rng, fail, per_day, node=True):
+    page, recent, nxt, queue, sent = [], [], 1, [], []
+    for _ in range(7):
+        queue += pairs(range(nxt, nxt + per_day)); nxt += per_day
+        left, stuck = 100, 0
+        while left > 0 and stuck < 2:
+            b = two(Q.order_spaced(queue, recent[-200:], {q for q, _ in page[-400:]}))[:min(40, left)]
+            before = len(page)
+            b = [I(*x) for x in b]
+            while b:
+                k = U.pick_next(b, recent[-200:], Q.PAIR_GAP) if node else 0
+                if k is None: break
+                it = b.pop(k); x = (it["master_id"], it["variant"])
+                good = rng.random() >= fail
+                recent.append(L(*x, good))
+                if good: page.append(x); queue.remove(x); left -= 1
+            stuck = stuck + 1 if len(page) == before else 0
+        sent.append(100 - left)
+    return page, sent, queue
+
+
+rng, bad = random.Random(20261210), 0
+for k in range(25):
+    page_, sent, queue = week(rng, rng.choice([0, .1, .3]), rng.choice([5, 20, 50, 70]))
+    bad += len(faults(page_))
+ok(bad == 0, f"25 simulated weeks with failures: not one broken rule ({bad})")
+ok(sum(len(faults(week(rng, .1, 70, node=False)[0])) for _ in range(3)) > 0,
+   "control: without the node's check, failures DO break the rules")
+page_, sent, queue = week(random.Random(1), .1, 65)
+ok(sent[1:] == [100] * 6, f"65 new quotes a day fill every day, 1 in 10 failing ({sent})")
+page_, sent, queue = week(random.Random(1), .1, 50)
+ok(sum(sent) >= 640 and len(queue) < 60, f"50 new quotes a day: nothing piles up ({sent}, {len(queue)} left)")
+
+# ── the Pipeline page's number ───────────────────────────────────────────
 clear()
-a3 = live(3, "W", minutes_ago=10)
-f = live(4, "B", minutes_ago=2, status="failed")
-ok(Q.last_on_account(db, acc.id)[1] == {a3, f}, "a failure after the last live poster is avoided too")
-got = order(Q.alternate_colours(db, cand(f"{f}W {a3}B 9B"), acc.id, proj))
-ok(got.split()[0] == "9B", f"neither partner goes first ({got})")
-clear()
-live(4, "B", minutes_ago=30, status="failed")
-a3 = live(3, "W", minutes_ago=10)
-ok(Q.last_on_account(db, acc.id)[1] == {a3}, "an older failure, before the last live poster, does not count")
-
-# ── travel is never held ─────────────────────────────────────────────────
-clear()
-trav = [(None, NS(master_title_id=1, variant=None), None, None) for _ in range(3)]
-ok(len(Q.alternate_colours(db, trav, acc.id, proj)) == 3, "posters with no colour (travel) are never held back")
-
-# ── 3 · the node, after a failure in the middle ──────────────────────────
-I = lambda q, v: {"master_id": q, "variant": v, "tracking_id": f"{q}{v}"}
-pend = [I(2, "W"), I(8, "B")]
-k = U.pick_next(pend, last_ok=I(2, "B"), last_try=I(5, "W"))
-ok(pend[k] == I(8, "B"), "Einstein #B, (Nietzsche #W fails), next: not Einstein #W")
-ok(U.pick_next([I(2, "W"), I(5, "B")], last_ok=I(9, "B"), last_try=I(5, "W")) == 0,
-   "the partner of the FAILED upload does not go next either")
-ok(U.pick_next([I(2, "W")], last_ok=I(2, "B"), last_try=I(2, "B")) is None,
-   "only the partner left: the node leaves it for the next batch")
-ok(U.pick_next([I(4, "B"), I(6, "W")], last_ok=I(1, "B"), last_try=I(1, "B")) == 1,
-   "the other colour than the last live one comes first when it can")
-trav = [{"master_id": 1, "variant": None}] * 2
-ok(U.pick_next(trav, last_ok=trav[0], last_try=trav[0]) == 0, "travel items are never held back")
-import inspect
-src = inspect.getsource(U.MarketplaceUploader.run_batch) if hasattr(U.MarketplaceUploader, "run_batch") else ""
-src = src or inspect.getsource(U)
-ok("pick_next(pending, last_ok, last_try)" in src and "last_ok = item" in src and "last_try = item" in src,
-   "the node's upload loop picks each item with pick_next and records what went live")
-
-# ── the stress: random batches, random failures ──────────────────────────
-# Each layer ALONE, then both together. Ids are the titles' real ids, the
-# same ones the server reads back from the account.
-def mid(q):
-    t = db.query(M.MasterTitle).filter_by(project_id=proj.id, external_id=q).first()
-    if not t:
-        t = M.MasterTitle(title=f"Quote {q}", external_id=q, status="complete", project_id=proj.id)
-        db.add(t); db.flush()
-    return t.id
-
-
-def setup(rng):
-    clear()
-    quotes = [mid(q) for q in rng.sample(range(100, 200), rng.randint(1, 8))]
-    spec = []
-    for q in quotes:                                  # some quotes have one colour waiting
-        for v in rng.sample(["W", "B"], rng.choice([1, 2, 2])):
-            spec.append(f"{q}{v}")
-    rng.shuffle(spec)
-    before = None
-    if rng.random() < 0.7:                            # something already on the account page
-        q = rng.choice(quotes + [mid(999)])
-        v = rng.choice("WB")
-        t = db.query(M.MasterTitle).get(q)
-        live(t.external_id, v, minutes_ago=5)
-        before = (q, v)
-    db.commit()
-    return spec, before
-
-
-def run_node(batch, before, rng, fail=0.25, node=True):
-    pending, went_live, last_ok, last_try = list(batch), [], None, None
-    if before:
-        last_ok = {"master_id": before[0], "variant": before[1]}
-    while pending:
-        k = U.pick_next(pending, last_ok, last_try) if node else 0
-        if k is None:
-            break
-        it = pending.pop(k)
-        last_try = it
-        if rng.random() < fail:
-            continue
-        went_live.append((it["master_id"], it["variant"]))
-        last_ok = it
-    return went_live
-
-
-def as_items(rows):
-    return [{"master_id": r[1].master_title_id, "variant": r[1].variant} for r in rows]
-
-
-rng = random.Random(20261208)
-bad = 0
-for _ in range(1500):                                 # the server alone, nothing fails
-    spec, before = setup(rng)
-    batch = as_items(Q.alternate_colours(db, cand(" ".join(spec)), acc.id, proj))
-    if side_by_side([(i["master_id"], i["variant"]) for i in batch], before):
-        bad += 1
-ok(bad == 0, f"server alone, 1,500 random batches: never side by side, the last live poster included ({bad})")
-
-bad = 0
-for _ in range(1500):                                 # the node alone, on a careless order
-    spec, before = setup(rng)
-    batch = as_items(cand(" ".join(spec)))            # NOT re-ordered by the server
-    if side_by_side(run_node(batch, before, rng), before):
-        bad += 1
-ok(bad == 0, f"node alone, 1,500 random careless orders with failures: never side by side ({bad})")
-
-bad = 0
-for _ in range(3000):                                 # both, as in real life
-    spec, before = setup(rng)
-    batch = as_items(Q.alternate_colours(db, cand(" ".join(spec)), acc.id, proj))
-    if side_by_side(run_node(batch, before, rng), before):
-        bad += 1
-ok(bad == 0, f"both together, 3,000 random batches with random failures: never side by side ({bad})")
-
-seen = 0
-for _ in range(400):                                  # positive control: no node check, failures
-    spec, before = setup(rng)
-    batch = as_items(Q.alternate_colours(db, cand(" ".join(spec)), acc.id, proj))
-    if side_by_side(run_node(batch, before, rng, fail=0.4, node=False), before):
-        seen += 1
-ok(seen > 0, f"control: without the node's check, failures DO put pairs side by side ({seen} of 400)")
+real_queue, real_run = P.quotes_queue, P.upload_run_state
+noon = datetime(2026, 12, 10, 9, 0)                   # 12:00 Nairobi
+RUN = dict(on=True, at="10:00", open=True, closes_at=datetime(2026, 12, 10, 19, 0), next_at=datetime(2026, 12, 11, 7, 0))
+Qd = []
+P.quotes_queue = lambda *a: [(q, v, "pending") for q, v in Qd]
+P.upload_run_state = lambda *a, **k: RUN
+m = Q.approve_more(db, acc, proj, now=noon)
+ok(54 <= m["more"] <= 66 and m["before"] == "10:00 tomorrow" and m["limit"] == 100,
+   f"nothing waiting: {m['more']} quotes fill a day of 100 ({m})")
+fresh = m["more"]
+Qd = pairs(range(1, 51))
+RUN["open"] = False
+m2 = Q.approve_more(db, acc, proj, now=noon)
+ok(0 < m2["more"] <= fresh - 45, f"50 quotes waiting and today's run over: {m2['more']} more")
+RUN["open"] = True
+m3 = Q.approve_more(db, acc, proj, now=noon)
+ok(m3["more"] > m2["more"], f"the same 50 while today can still take them: {m3['more']} more")
+m4 = Q.approve_more(db, acc, proj, now=datetime(2026, 12, 10, 18, 40))
+ok(m2["more"] <= m4["more"] < m3["more"], f"20 minutes before closing only a few still go today: {m4['more']}")
+Qd = pairs(range(1, 301))
+ok(Q.approve_more(db, acc, proj, now=noon)["more"] == 0, "300 quotes waiting: 0 more")
+RUN.update(open=False, next_at=datetime(2026, 12, 11, 7, 0))
+ok(Q.approve_more(db, acc, proj, now=datetime(2026, 12, 11, 5, 0))["before"] == "10:00 today",
+   "at 08:00 the next run is today's")
+Qd = []
+for have in (0, 10, 25, 40):                          # the promise: approve that many and the day IS full
+    Qd = pairs(range(1, have + 1))
+    k = Q.approve_more(db, acc, proj, now=noon)["more"]
+    ok(len(Q.order_spaced(pairs(range(1, have + k + 1)), [], take=110)) >= 110,
+       f"{have} waiting + {k} approved = a full day with 10 to spare")
+Qd = [(7, "B")]; live(8, "B", minutes_ago=1); db.commit()
+ok(Q.approve_more(db, acc, proj, now=noon)["spacing"] is True, "the page can say the spacing is what holds them")
+Qd = [(7, "W")]
+ok(Q.approve_more(db, acc, proj, now=noon)["spacing"] is False, "control: one that may go is not called held")
+P.quotes_queue, P.upload_run_state = real_queue, real_run
 
 # ── 6 · the watch ─────────────────────────────────────────────────────────
 clear()
@@ -251,5 +312,19 @@ ok(D.check_quote_pairs_apart(db, scope).count == 0, "pairs from before the rule 
 D.PAIRS_APART_SINCE = old
 ok(D.check_quote_pairs_apart in D.CHECKS,
    "the check is on the Diagnostics list")
+
+clear()
+D.SPACING_SINCE = now - timedelta(hours=10)
+for k in range(21):
+    live(400 + k, "WB"[k % 2], minutes_ago=100 - k)
+ok(D.check_quote_colours_spaced(db, scope).count == 0, "Diagnostics: colours taking turns is clean")
+live(402, "B", minutes_ago=50)                        # 18 after its White
+r = D.check_quote_colours_spaced(db, scope)
+ok(r.count == 1 and "only 18 posters after" in str(vars(r.findings[0])), "Diagnostics flags a pair 18 apart")
+live(450, "B", minutes_ago=40)
+ok(D.check_quote_colours_spaced(db, scope).count == 2, "Diagnostics flags two of one colour in a row")
+D.SPACING_SINCE = now
+ok(D.check_quote_colours_spaced(db, scope).count == 0, "posters from before the rule are not flagged")
+ok(D.check_quote_colours_spaced in D.CHECKS, "that check is on the Diagnostics list too")
 
 print("\nALL PAIRS-APART CHECKS PASSED")

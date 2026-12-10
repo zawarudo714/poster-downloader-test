@@ -469,6 +469,8 @@ def api_quotes(
             "used": quota["used"], "limit": quota["limit"],
             "quotes_waiting": P.quotes_waiting_by_colours(db, a.id, project),
             "released": P.release_guard_open(db, a.id, project),
+            "approve": (Q.approve_more(db, a, project)
+                        if a.is_enabled and quota["limit"] > 0 else None),
         })
     return JSONResponse({
         "ok": True,

@@ -388,85 +388,163 @@ def import_one(db: Session, proj: Project, line: dict, folder: Path) -> MasterTi
 
 
 # ═════════════════════════════════════════════════════════════════════════
-#  UPLOAD ORDER: the colours always take turns
+#  UPLOAD ORDER: colours take turns, a quote's two colours stay far apart
 # ═════════════════════════════════════════════════════════════════════════
 
-def last_on_account(db: Session, account_id: int) -> tuple:
-    """
-    What sits at the top of this account's FineArtAmerica page right now:
-    (variant, quote) of the last poster that went live, plus the quote of
-    the last FAILED upload when that came after it. A failure counts because
-    the marketplace sometimes keeps an upload the node saw fail, so its
-    partner must not follow it either. Account-wide, not per project: the
-    page shows every project's posters in one list.
-    """
-    from .models import UploadTracking
-    up = (db.query(SavedPoster.variant, SavedPoster.master_title_id, UploadTracking.uploaded_at)
-            .join(UploadTracking, UploadTracking.saved_poster_id == SavedPoster.id)
-            .filter(UploadTracking.account_id == account_id,
-                    UploadTracking.status == "uploaded",
-                    UploadTracking.uploaded_at.isnot(None))
-            .order_by(UploadTracking.uploaded_at.desc(), UploadTracking.id.desc())
-            .first())
-    avoid = set()
-    variant = None
-    if up:
-        variant = up[0]
-        if up[0]:
-            avoid.add(up[1])
-    fail = (db.query(SavedPoster.variant, SavedPoster.master_title_id)
-              .join(UploadTracking, UploadTracking.saved_poster_id == SavedPoster.id)
-              .filter(UploadTracking.account_id == account_id,
-                      UploadTracking.failed_at.isnot(None),
-                      UploadTracking.failed_at > (up[2] if up else datetime.min))
-              .order_by(UploadTracking.failed_at.desc(), UploadTracking.id.desc())
-              .first())
-    if fail and fail[0]:
-        avoid.add(fail[1])
-    return variant, avoid
+# At least this many other posters between a quote's White and Black on the
+# account's page (owner, 2026-12-10). Sent to the node with every batch.
+PAIR_GAP = 20
+# The batch order AIMS this much wider. Every failed upload brings the pairs
+# after it one closer; packed at exactly 20, one early failure would end the
+# node's batch at 18 of 40, and each new batch is a new sign-in at the shop.
+PAIR_GAP_SPARE = 6
 
 
-def alternate_colours(db: Session, rows: list, account_id: int, proj) -> list:
+def recent_on_account(db: Session, account_id: int, gap: int = None, in_flight: bool = True) -> list[dict]:
     """
-    The claim's candidates (tracking, poster, title, picture), already in
-    upload_seq order, re-picked for the order they go live in.
-
-      0. NEVER A QUOTE'S TWO COLOURS SIDE BY SIDE (owner, 2026-12-08: "they
-         should never be side by side, whatever upload failure"). A poster
-         is never picked right after its own partner: neither inside this
-         batch, nor after the account's last live poster, nor after its last
-         failed upload (`last_on_account`). When only partners are left, the
-         batch ENDS there and they wait for the next one. A hard rule.
-      1. A poster whose partner colour is already up (or going up) comes
-         first: "a run cut short sends the missing partner colours first".
-      2. Each pick is the first candidate of the OTHER colour than the one
-         before it (DECISIONS.md "Upload"); only when no other colour is
-         waiting does the same colour follow. A soft rule: it gives way to 0.
-
-    The node keeps rule 0 too, for the gaps a failed upload opens in the
-    middle of a batch (worker_service/uploader.pick_next).
+    The top of this account's FineArtAmerica page, oldest first: the last
+    `gap` posters that went live (default: all the order looks at), and every upload that FAILED since the
+    oldest of them. A failure counts for its partner (the marketplace
+    sometimes keeps an upload the node saw fail) but not as a poster in
+    between. `in_flight` adds what another node is uploading right now.
+    Account-wide, not per project: the page shows every project in one list.
     """
-    from .models import UploadTracking
-    prev, avoid = last_on_account(db, account_id)
-    titles = {r[1].master_title_id for r in rows}
-    half_up = {t for (t,) in db.query(SavedPoster.master_title_id)
-                 .join(UploadTracking, UploadTracking.saved_poster_id == SavedPoster.id)
-                 .filter(SavedPoster.master_title_id.in_(titles),
-                         UploadTracking.account_id == account_id,
-                         UploadTracking.status.in_(("uploaded", "uploading")))}
-    pool = sorted(rows, key=lambda r: 0 if r[1].master_title_id in half_up else 1)   # stable: seq order kept
-    out = []
-    while pool:
-        allowed = [k for k, r in enumerate(pool)
-                   if not (r[1].variant and r[1].master_title_id in avoid)]
-        if not allowed:
-            break                                   # only partners left: they wait
-        i = next((k for k in allowed if pool[k][1].variant != prev), allowed[0])
+    from .models import UploadTracking as T
+    gap = PAIR_GAP + PAIR_GAP_SPARE if gap is None else gap
+    base = (db.query(SavedPoster.master_title_id, SavedPoster.variant, T.uploaded_at, T.failed_at)
+              .join(T, T.saved_poster_id == SavedPoster.id)
+              .filter(T.account_id == account_id))
+    up = (base.filter(T.status == "uploaded", T.uploaded_at.isnot(None))
+              .order_by(T.uploaded_at.desc(), T.id.desc()).limit(max(gap, 1)).all())
+    since = up[-1][2] if len(up) >= max(gap, 1) else datetime.min
+    failed = base.filter(T.failed_at.isnot(None), T.failed_at > since).order_by(T.failed_at, T.id).all()
+    entry = lambda r, live: {"master_id": r[0], "variant": r[1], "live": live}
+    timed = [(r[2], entry(r, True)) for r in reversed(up)] + [(r[3], entry(r, False)) for r in failed]
+    out = [e for _, e in sorted(timed, key=lambda x: x[0])]
+    if in_flight:
+        out += [entry(r, False) for r in base.filter(T.status == "uploading").order_by(T.id).all()]
+    return out
+
+
+def order_spaced(pool: list, recent: list, up=(), gap: int = None, take: int = None) -> list:
+    """
+    The order posters go live in. `pool` = tuples starting (quote, variant),
+    in the order they should go if nothing were in the way; `recent` = what
+    recent_on_account gives. Two HARD rules, never traded for speed:
+
+      1. never the same colour as the last live poster (2026-12-10: failed
+         uploads left two Blacks in a row at the end of a batch);
+      2. never within `gap` live posters of the quote's other colour.
+
+    Among what is allowed, a quote whose other colour is already up goes
+    first, once it is PAIR_GAP_SPARE further away than it must be; closer than
+    that only when nothing else can go. Nothing allowed = the order ends there
+    and the rest waits for more quotes. A poster with no colour (travel) is never held.
+    worker_service/uploader.pick_next keeps the same two rules on the node.
+    """
+    gap = PAIR_GAP if gap is None else gap
+    pool, recent, up, out = list(pool), list(recent), set(up), []
+    while pool and (take is None or len(out) < take):
+        i = None
+        for wide in (gap + PAIR_GAP_SPARE, gap):
+            near, between, last = {}, 0, None
+            for e in reversed(recent):
+                near.setdefault(e["master_id"], set()).add(e["variant"])
+                if e["live"]:
+                    last = e["variant"] if between == 0 else last
+                    between += 1
+                    if between >= wide:
+                        break
+            free = [k for k, it in enumerate(pool)
+                    if not it[1] or (it[1] != last and not (near.get(it[0], set()) - {it[1], None}))]
+            if free:
+                i = next((k for k in free if pool[k][0] in up), free[0])
+                break
+        if i is None:
+            break
         pick = pool.pop(i)
         out.append(pick)
-        prev = pick[1].variant
-        avoid = {pick[1].master_title_id} if pick[1].variant else set()
+        up.add(pick[0])
+        recent.append({"master_id": pick[0], "variant": pick[1], "live": True})
     return out
+
+
+def _half_up(db: Session, account_id: int, titles: set) -> set:
+    """Of these quotes, the ones with a colour already live on this account."""
+    from .models import UploadTracking
+    live = {t for (t,) in db.query(SavedPoster.master_title_id)
+              .join(UploadTracking, UploadTracking.saved_poster_id == SavedPoster.id)
+              .filter(UploadTracking.account_id == account_id, UploadTracking.status == "uploaded",
+                      SavedPoster.variant.isnot(None))}
+    return live & set(titles)
+
+
+def alternate_colours(db: Session, rows: list, account_id: int, proj, recent: list = None) -> list:
+    """The claim's candidates (tracking, poster, title, picture), already in
+    upload_seq order, re-picked for the order they go live in (order_spaced)."""
+    if recent is None:
+        recent = recent_on_account(db, account_id)
+    pool = [(r[1].master_title_id, r[1].variant, r) for r in rows]
+    return [x[2] for x in order_spaced(pool, recent, _half_up(db, account_id, {x[0] for x in pool}))]
+
+
+# ── How many more quotes to approve (owner, 2026-12-10) ─────────────────
+# MEASURED 2026-12-10: 49 uploads in 195 minutes; 5 of 54 tries failed.
+MINUTES_PER_UPLOAD = 4
+SPARE_FOR_FAILURES = 0.10
+
+
+def approve_more(db: Session, account, proj, now: datetime = None) -> dict:
+    """
+    How many more quotes to approve so the NEXT daily run can fill the day:
+        more      quotes still to approve (0 = enough are ready)
+        limit     the account's uploads a day
+        before    "10:00 tomorrow", "10:00 today"; "tomorrow" with no daily run
+        spacing   True when posters wait but the spacing lets none go up now
+
+    Plays the rest of today, then the next run, with the real order
+    (order_spaced) on the real queue: the spacing keeps some second colours
+    back, so a day of 100 needs more than 50 quotes. Asks for 10% more
+    than the limit, because some uploads fail.
+    """
+    import math
+    from . import pipeline as P
+    from .timeutil import to_local
+    now = now or datetime.utcnow()
+    quota, run = P.account_quota(db, account, now=now), P.upload_run_state(db, account, now=now)
+    queue = P.quotes_queue(db, account.id, proj)
+    flying = [(q, v) for q, v, st in queue if st == "uploading"]
+    waiting = [(q, v) for q, v, st in queue if st != "uploading"]
+    up = _half_up(db, account.id, {q for q, _, _ in queue})
+    recent = recent_on_account(db, account.id, in_flight=False)
+
+    rest = quota["remaining"] if run["open"] else len(flying)
+    if run["open"] and run["closes_at"]:
+        left = int((run["closes_at"] - now).total_seconds() // 60 // MINUTES_PER_UPLOAD)
+        rest = min(rest, max(left, len(flying)))
+    pool = [(q, v, k) for k, (q, v) in enumerate(flying + waiting)]
+    today = order_spaced(pool, recent, up, take=rest)
+    gone = {x[2] for x in today}
+    pool = [x for x in pool if x[2] not in gone]
+    recent2 = recent + [{"master_id": q, "variant": v, "live": True} for q, v, _ in today]
+    up2 = up | {x[0] for x in today}
+
+    goal = math.ceil(quota["limit"] * (1 + SPARE_FOR_FAILURES))
+
+    def fills(n):
+        new = [(-1 - k, v, None) for k in range(n) for v in (("W", "B") if k % 2 == 0 else ("B", "W"))]
+        return len(order_spaced(pool + new, recent2, up2, take=goal)) >= goal
+    lo, hi = 0, goal + 1                    # `goal` new quotes always do: one colour of each, taking turns
+    while lo < hi:
+        mid = (lo + hi) // 2
+        lo, hi = (lo, mid) if fills(mid) else (mid + 1, hi)
+
+    before = "tomorrow"
+    if run["on"] and run["next_at"]:
+        same_day = to_local(run["next_at"]).date() == to_local(now).date()
+        before = f"{run['at']} {'today' if same_day else 'tomorrow'}"
+    return {"more": lo, "limit": quota["limit"], "before": before,
+            "spacing": bool(waiting) and not flying and not order_spaced(waiting, recent, up, take=1)}
 
 
 # ═════════════════════════════════════════════════════════════════════════

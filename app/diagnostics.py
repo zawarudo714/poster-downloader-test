@@ -2880,6 +2880,59 @@ def check_quote_pairs_apart(db: Session, scope: Scope) -> CheckResult:
     )
 
 
+# The wider spacing starts with the run of 2026-12-11, 10:00 Nairobi; the
+# batch already on the node when v334 shipped had the older order.
+SPACING_SINCE = datetime(2026, 12, 11, 7, 0)          # UTC
+
+
+def check_quote_colours_spaced(db: Session, scope: Scope) -> CheckResult:
+    """
+    INVARIANT (owner, 2026-12-10): on an account's page two quote posters of
+    one colour never follow each other, and at least quotes.PAIR_GAP posters
+    sit between a quote's White and Black.
+
+    Read from what went live, in order, like check_quote_pairs_apart (which
+    keeps watching the worst case). The last 7 days only: a listing that is
+    up cannot be moved, so an old finding would stay for ever.
+    """
+    from .quotes import PAIR_GAP
+    since = max(SPACING_SINCE, datetime.utcnow() - timedelta(days=7))
+    rows, total = [], 0
+    for account in db.query(UploadAccount).all():
+        live = (db.query(UploadTracking.uploaded_at, UploadTracking.remote_title,
+                         SavedPoster.variant, SavedPoster.master_title_id, UploadTracking.project_id)
+                  .join(SavedPoster, UploadTracking.saved_poster_id == SavedPoster.id)
+                  .filter(UploadTracking.account_id == account.id,
+                          UploadTracking.status == "uploaded",
+                          UploadTracking.uploaded_at.isnot(None))
+                  .order_by(UploadTracking.uploaded_at.asc(), UploadTracking.id.asc()).all())
+        for i, (when, name, colour, quote, pid) in enumerate(live):
+            if not colour or when < since or (scope.project_id and pid != scope.project_id):
+                continue
+            faults = []
+            if i and live[i - 1][2] == colour:
+                faults.append(f"the same colour as the one before it ({live[i - 1][1]})")
+            for back in range(1, min(PAIR_GAP, i) + 1):
+                if live[i - back][3] == quote and live[i - back][2] not in (None, colour):
+                    faults.append(f"only {back - 1} posters after its other colour (the rule is {PAIR_GAP})")
+                    break
+            for fault in faults:
+                total += 1
+                if len(rows) < MAX_ROWS:
+                    rows.append(Finding(f"{account.name}: {name}", f"{fault}, at {when:%Y-%m-%d %H:%M} UTC",
+                                        "/admin/pipeline", project=scope.label(pid)))
+    return _result(
+        "quote_colours_spaced",
+        f"{total} quote poster(s) went up too close to one like it"
+        if total else "Quote posters take turns in colour and each quote's two are far apart",
+        "White and Black should take turns on the marketplace page, with at least "
+        f"{PAIR_GAP} posters between a quote's two colours. If the Nodes tab says the "
+        "upload machine runs an old version, copy the new one: only the new one keeps "
+        "this after a failed upload. Otherwise it is a fault to report.",
+        "warn", rows, total,
+    )
+
+
 def check_failure_evidence_is_pruned(db: Session, scope: Scope) -> CheckResult:
     """
     INVARIANT: the evidence folders never hold more than the cap.
@@ -4244,6 +4297,7 @@ CHECKS: list[Callable[[Session, "Scope"], CheckResult]] = [
     check_chosen_colour_was_painted,
     check_upload_gap_is_holding,
     check_quote_pairs_apart,
+    check_quote_colours_spaced,
     check_failure_evidence_is_pruned,
     check_recalled_poster_still_painted,
     check_year_is_a_year_or_nothing,

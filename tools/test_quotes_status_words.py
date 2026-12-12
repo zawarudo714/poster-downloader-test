@@ -136,5 +136,28 @@ picture(tsp, travel, "t/holbox.jpg", "pending", 1)
 db.commit()
 ok(D.check_generations_share_a_file(db, scope).count == 1, "two travel generations on one file: still found")
 
+# ── Approve page start screen (v338): the renderer's line in his words ────
+import shutil, subprocess  # noqa: E401,E402
+src = (ROOT / "app/static/js/admin_review_images.js").read_text(encoding="utf-8")
+start = src.index("  function showQuotesRunner(q) {")
+fn = src[start:src.index("\n  }\n", start) + 4]
+if shutil.which("node"):
+    def approve_line(runner):
+        js = ("const box = {innerHTML: ''}; const $ = () => box; const PD = {noun: 'poster'};\n"
+              "const esc = (s) => String(s);\n" + fn +
+              f"\nshowQuotesRunner({json.dumps({'runner': runner, 'rerendering': 1944, 'waiting_import': 0})});"
+              "\nprocess.stdout.write(box.innerHTML);")
+        return subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8").stdout
+    line = approve_line({"state": "re-rendering", "why": "plain", "done": 2173, "total": 9752})
+    ok("2,173 of 9,752 quotes rendered so far" in line, f"approve page: rendered says 'of the list' ({line[:120]})")
+    ok("re-rendering, no highlight" in line, "approve page: says which re-render (plain)")
+    ok("re-rendering one you sent back" in approve_line({"state": "re-rendering", "why": "yours"}),
+       "approve page: says which re-render (yours)")
+    ok("waiting for the engine" in approve_line({"state": "waiting-for-engine"}),
+       "approve page: other states in his words, not the code's")
+    ok("1,944 quote(s) being re-rendered" in line, "approve page: the re-render count")
+else:
+    ok(False, "node is needed for the approve page check")
+
 print("ALL PASS" if not FAILS else f"{len(FAILS)} FAILED")
 sys.exit(1 if FAILS else 0)

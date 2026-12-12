@@ -1595,6 +1595,8 @@ RETRY on it once.
 - About 1,940 waiting quotes that had a highlight show as re-rendering and come back plain, most popular first,
   about 25 an hour, before any new quote. Your own RE-RENDER marks still go first.
 - Posters already on the shop are not touched.
+- Approve Artwork start screen (v338): the renderer line reads, for example, "re-rendering, no highlight · 2,173 of 9,752
+  quotes rendered so far". The 2,173 does not move while quotes are re-rendered.
 
 ## NOT ON THIS LIST, ON PURPOSE
 

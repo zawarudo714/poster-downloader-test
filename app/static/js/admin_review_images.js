@@ -1962,13 +1962,26 @@
     if (!box) return;
     const r = q.runner || {};
     const parts = [];
-    parts.push(r.state ? `Renderer: <b>${esc(r.state)}</b>` : 'Renderer: no report yet');
+    // The renderer's states in the owner's words, as on the Pipeline page
+    // (admin_quotes_pipeline.js), and which kind of re-render it is (v338).
+    const STATE = {
+      'rendering': 'rendering new quotes',
+      're-rendering': r.why === 'plain' ? 're-rendering, no highlight' : 're-rendering one you sent back',
+      'idle': 'finished everything it was given',
+      'paused': 'paused',
+      'error': 'stopped with an error',
+      'waiting-for-engine': 'waiting for the engine to be copied in',
+      'applying-package': 'reading a new quote package',
+    };
+    const fmt = (x) => (Number(x) || 0).toLocaleString('en-US');
+    parts.push(r.state ? `Renderer: <b>${esc(STATE[r.state] || r.state)}</b>` : 'Renderer: no report yet');
     if (r.at) parts.push(`at ${esc(String(r.at).replace('T', ' '))}`);
-    if (r.done != null) parts.push(`${Number(r.done) || 0} rendered`);
+    // Quotes of the list rendered at least once, ever; a re-render does not add to it.
+    if (r.done != null) parts.push(r.total ? `${fmt(r.done)} of ${fmt(r.total)} quotes rendered so far` : `${fmt(r.done)} quotes rendered so far`);
     if (q.waiting_import != null) parts.push(`${Number(q.waiting_import) || 0} finished, not on the site yet`);
     if (r.needs_look) parts.push(`${Number(r.needs_look)} set aside by the engine (never shown)`);
     if (r.failed) parts.push(`${Number(r.failed)} failed in the engine`);
-    parts.push(`${Number(q.rerendering) || 0} quote(s) being re-rendered`);
+    parts.push(`${fmt(q.rerendering)} quote(s) being re-rendered (yours first, then the most popular)`);
     if (Number(q.parked)) parts.push(`${Number(q.parked)} set aside (old re-render limit)`);
     (q.no_look_left || []).forEach((f) => {
       parts.push(`<span class="error">No look left for quote ${esc(f.number)} (${esc(f.title)}) without `

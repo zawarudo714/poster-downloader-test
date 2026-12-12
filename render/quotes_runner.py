@@ -8,6 +8,9 @@ Folders (host /opt/poster/data/quotes = /data/quotes here = /app/data/quotes in 
   takedown.csv       quotes the package took out of the catalogue (quote_id, number, why): the site drops them.
   listing.csv        title + description + brand_line of every finished poster, rewritten once per package.
   requests/<id>.newlook   a re-render asked by the approve page (the site writes it). Done ones go to requests/done/.
+  requests/bulk/<id>.newlook  a re-render the site queued itself (2026-12-12: every poster with a highlighted key
+                     word not yet on the shop). Taken after the owner's own requests, most popular quote first (the
+                     batches' order), and held like new rendering when the disk is short. Done ones: requests/bulk-done/.
   avoid.json         {poster id: {"tokens": [...], "previous": [...]}}: what the owner never wants again on that
                      quote (site writes it, 2026-12-08). Passed to the engine as the quotes CSV's `avoid` column on
                      every render and newlook of that quote: the column is the engine's only memory of it.
@@ -64,6 +67,10 @@ STALLED = -99                  # engine()'s exit code for a run it stopped
 MAX_UNPUSHED = 200             # finished quotes holding full-size files on the server (about 6-12 GB)
 MIN_FREE = 15e9                # bytes free on the server disk below which rendering waits
 ONCE = os.environ.get("QUOTES_ONCE") == "1"      # tests: stop at the first idle turn
+BULK, BULK_DONE = REQ / "bulk", REQ / "bulk-done"
+# Avoided on EVERY quote, on top of its own list (owner 2026-12-12, quote_engine/DECISIONS.md): no key word or phrase
+# is ever set apart. The owner re-rendered mostly because the labeller's key word "doesn't sound right".
+ALWAYS_AVOID = ("group:highlight",)
 
 
 def now():
@@ -287,14 +294,15 @@ def write_menu():
 
 
 def with_avoid(ids, rows, hdr):
-    """The rows of `ids` for the engine's CSV, each with the owner's avoid list for that quote (avoid.json) added to
-    any the batch row already has. Returns (rows, header)."""
+    """The rows of `ids` for the engine's CSV, each with the owner's avoid list for that quote (avoid.json) and
+    ALWAYS_AVOID added to any the batch row already has. Returns (rows, header)."""
     store = load(AVOID, {})
     out, any_avoid = [], False
     for i in ids:
         r = dict(rows[i])
-        toks = [t for t in str(r.get("avoid") or "").replace(",", ";").split(";") if t.strip()]
+        toks = [t.strip() for t in str(r.get("avoid") or "").replace(",", ";").split(";") if t.strip()]
         toks += [t for t in (store.get(i) or {}).get("tokens") or [] if t not in toks]
+        toks += [t for t in ALWAYS_AVOID if t not in toks]
         if toks:
             r["avoid"] = "; ".join(t.strip() for t in toks)
             any_avoid = True
@@ -412,16 +420,37 @@ def harvest(state):
         save(STATE, state)
 
 
+def popularity():
+    """{poster id: place}: the batches' own order, which is the catalogue's popularity order (part-01 first)."""
+    order = {}
+    for b in batches():
+        for i in batch_rows(b)[0]:
+            order.setdefault(i, len(order))
+    return order
+
+
+def next_request():
+    """(request file, where it goes when done), or (None, None). The owner's own first: he waits on those. Then the
+    site's bulk ones, most popular quote first, and only while new rendering would not be held (disk, unpushed files)."""
+    own = sorted(REQ.glob("*.newlook")) if REQ.exists() else []
+    if own:
+        return own[0], REQ / "done"
+    bulk = list(BULK.glob("*.newlook")) if BULK.exists() else []
+    if not bulk or held_back():
+        return None, None
+    order = popularity()
+    return min(bulk, key=lambda p: (order.get(p.stem, len(order)), p.name)), BULK_DONE
+
+
 def do_requests(state):
-    """Re-render requests from the approve page. Returns True if one was handled."""
-    reqs = sorted(REQ.glob("*.newlook")) if REQ.exists() else []
-    if not reqs:
+    """One re-render request (next_request). Returns True if one was handled."""
+    req, done_dir = next_request()
+    if req is None:
         return False
-    req = reqs[0]
     pid = req.read_text(encoding="utf-8").strip() or req.stem
     home = next((b for b in batches() if pid in batch_rows(b)[0]), None)
-    dest = REQ / ("done" if home else "bad")
-    dest.mkdir(exist_ok=True)
+    dest = done_dir if home else REQ / "bad"
+    dest.mkdir(parents=True, exist_ok=True)
     if home:
         status("re-rendering", current=pid)
         rows, hdr = batch_rows(home)

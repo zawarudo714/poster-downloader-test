@@ -45,13 +45,15 @@ ROWS = {"a-1": {"id": "a-1", "quote": "q1", "author": "x"},
 
 # ── with_avoid ───────────────────────────────────────────────────────────
 rows, hdr = R.with_avoid(["a-1"], ROWS, HDR)
-ok(hdr == HDR and rows == [ROWS["a-1"]], "no list: the rows and header are exactly as before")
+ok(hdr == HDR + ["avoid"] and rows == [dict(ROWS["a-1"], avoid="group:highlight")],
+   f"no list of its own: every quote still avoids a highlighted key word (owner 2026-12-12) ({rows})")
 R.save(R.AVOID, {"a-1": {"tokens": ["group:highlight", "treatment:typed"], "previous": []},
                  "b-2": {"tokens": ["frame:double", "tint:key"], "previous": []}})
 rows, hdr = R.with_avoid(["a-1", "b-2"], ROWS, HDR)
 ok(hdr == HDR + ["avoid"], "with a list: the header gets the avoid column")
 ok(rows[0]["avoid"] == "group:highlight; treatment:typed", f"the quote's list ({rows[0].get('avoid')})")
-ok(rows[1]["avoid"] == "tint:key; frame:double", f"added to the batch row's own, each once ({rows[1].get('avoid')})")
+ok(rows[1]["avoid"] == "tint:key; frame:double; group:highlight",
+   f"added to the batch row's own, each once ({rows[1].get('avoid')})")
 ok("avoid" not in ROWS["a-1"], "the batch's cached rows are never changed")
 
 # ── a newlook request ────────────────────────────────────────────────────

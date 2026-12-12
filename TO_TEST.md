@@ -1590,6 +1590,12 @@ Needs the node copied. In the next run, To Kill a Mockingbird #W and #B go up
 and leave Needs Attention. If #B used its third try on the old node first, press
 RETRY on it once.
 
+## 135. QUOTE POSTERS: NO HIGHLIGHTED KEY WORD — v336
+- Approve Artwork: new quote posters have no word set apart (no big word, script word, colour word or bolder line).
+- About 1,940 waiting quotes that had a highlight show as re-rendering and come back plain, most popular first,
+  about 25 an hour, before any new quote. Your own RE-RENDER marks still go first.
+- Posters already on the shop are not touched.
+
 ## NOT ON THIS LIST, ON PURPOSE
 
 **Re-importing the catalogue.** No longer needed at all — corrected

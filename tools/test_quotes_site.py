@@ -314,7 +314,14 @@ Q.set_avoid("other-quote", None, QD)
 ok(Q.avoid_of("other-quote", QD) == ["tint:key"], "a re-render with no list sent keeps the quote's list")
 ok(Q.avoid_of(pid2, QD) == ["group:highlight", "treatment:hero"], "another quote's list is untouched")
 
-# the engine found no look left: the old poster comes back, the list goes back
+# the engine found no look left: the old poster comes back, the list goes back.
+# Its look is made plain first: a highlighted one would rightly be taken off again (no highlights, 2026-12-12;
+# tools/test_quotes_no_highlight.py).
+_meta["manifest"]["black"]["look"] = json.dumps(dict(json.loads(_meta["manifest"]["black"]["look"]), nohl=True))
+_meta["manifest"]["white"]["look_parts"] = json.dumps(
+    [{"token": "keyword:plain", "part": "Key word", "name": "No highlighted key word"}])
+_meta_p.write_text(json.dumps(_meta), encoding="utf-8")
+Q._highlight_seen.clear()
 with open(QD / "rerender_failed.csv", "w", encoding="utf-8", newline="") as f:
     f.write("id,at,why\n" + f"{pid2},{datetime.now().isoformat(timespec='seconds')},failed: no look left\n")
 got = Q.import_ready(db, base=QD)

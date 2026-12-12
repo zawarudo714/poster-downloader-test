@@ -2933,6 +2933,34 @@ def check_quote_colours_spaced(db: Session, scope: Scope) -> CheckResult:
     )
 
 
+def check_quotes_no_highlight(db: Session, scope: Scope) -> CheckResult:
+    """
+    INVARIANT (owner, 2026-12-12): no quote poster that sets a key word apart
+    waits for approval or upload. quotes.retire_highlighted takes each off and
+    queues a re-render every importer tick (60 s); this counts what it would
+    still do, and names quotes re-rendered that way that came back highlighted.
+    """
+    from . import quotes as Q
+    proj = Q.project(db)
+    if proj is None or (scope.project_id and scope.project_id != proj.id):
+        return _result("quotes_no_highlight", "No quote project", "", "warn", [], 0)
+    r = Q.retire_highlighted(db, proj, dry=True)
+    rows = [Finding(pid, "re-rendered without highlights, but the new poster still sets a key word apart",
+                    "/admin/review", project=scope.label(proj.id)) for pid in r["again"][:MAX_ROWS]]
+    total = r["queued"] + len(r["again"])
+    if r["queued"]:
+        rows.insert(0, Finding(f"{r['queued']} quote(s)", "set a key word apart and still wait; the importer takes "
+                               "them off within a minute", "/admin/review", project=scope.label(proj.id)))
+    return _result(
+        "quotes_no_highlight",
+        f"{total} quote(s) with a highlighted key word still waiting" if total
+        else "No waiting quote poster sets a key word apart",
+        "From 2026-12-12 no key word is set apart. If this stays red for more than a few minutes the importer "
+        "is not running; a quote re-rendered and still highlighted is an engine fault to report.",
+        "warn", rows, total,
+    )
+
+
 def check_failure_evidence_is_pruned(db: Session, scope: Scope) -> CheckResult:
     """
     INVARIANT: the evidence folders never hold more than the cap.
@@ -4298,6 +4326,7 @@ CHECKS: list[Callable[[Session, "Scope"], CheckResult]] = [
     check_upload_gap_is_holding,
     check_quote_pairs_apart,
     check_quote_colours_spaced,
+    check_quotes_no_highlight,
     check_failure_evidence_is_pruned,
     check_recalled_poster_still_painted,
     check_year_is_a_year_or_nothing,

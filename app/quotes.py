@@ -226,6 +226,11 @@ def import_ready(db: Session, *, base: Path = None, budget_s: float = TICK_BUDGE
     except Exception as e:                          # noqa: BLE001 — never blocks importing
         db.rollback()
         log.warning("Quote re-render failures not applied (tried again next tick): %s", e)
+    try:
+        out["no_highlight"] = retire_highlighted(db, proj, base)
+    except Exception as e:                          # noqa: BLE001 — never blocks importing
+        db.rollback()
+        log.warning("Highlighted quote posters not taken off (tried again next tick): %s", e)
     problem = storage_problem(db, proj)
     if problem:
         out["blocked"] = problem
@@ -987,6 +992,105 @@ def request_rerender(db: Session, processed: ProcessedImage, *, by: str,
         p.is_current = 0
         p.reviewed_at, p.reviewed_by = now, by
     return "requested"
+
+
+# ═════════════════════════════════════════════════════════════════════════
+#  NO HIGHLIGHTED KEY WORD (owner, 2026-12-12)
+# ═════════════════════════════════════════════════════════════════════════
+# The owner re-rendered mostly because the key word set apart "doesn't sound
+# right". From 2026-12-12 the renderer avoids `group:highlight` on every quote
+# (render/quotes_runner.ALWAYS_AVOID). A poster rendered before that, still
+# waiting for the owner or for its upload, is taken off and re-rendered:
+# requests/bulk/<id>.newlook, which the renderer takes after the owner's own
+# requests, most popular quote first. A quote with a colour on the shop or
+# uploading is left as it is (the owner: the shop keeps its posters).
+BULK_DIR, BULK_DONE_DIR = Path("requests") / "bulk", Path("requests") / "bulk-done"
+_highlight_seen: dict = {}                       # (poster id, version) -> highlighted, read from meta.json once
+
+
+def is_highlighted(pid: str, version: int, colour: str, base: Path = None) -> Optional[bool]:
+    """Does this poster set a key word apart? True when its look parts hold `group:highlight`: the parts the engine
+    recorded (look_parts), else avoid.parts() of its raw look, the same rule look_parts() shows the owner and the
+    2026-12-12 count used (4,436 of 4,556 rendered). None = nothing to read: the poster stays where it is."""
+    base = base or QUOTES_DIR
+    key = (pid, int(version or 1), colour)
+    if key not in _highlight_seen:
+        try:
+            meta = json.loads((base / "ready" / f"{pid}.v{key[1]}" / "meta.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        manifest = meta.get("manifest") or {}
+        toks = None
+        for name, row in manifest.items():
+            if colour not in str(name).lower() and len(manifest) > 1:
+                continue
+            try:
+                got = (json.loads(row["look_parts"]) if row.get("look_parts")
+                       else _engine_parts(json.loads(row["look"]), base) if row.get("look") else [])
+                toks = [x["token"] for x in got] or None
+            except (KeyError, TypeError, ValueError):
+                toks = None
+        _highlight_seen[key] = None if toks is None else "group:highlight" in toks
+    return _highlight_seen[key]
+
+
+def retire_highlighted(db: Session, proj: Project, base: Path = None, *, dry: bool = False,
+                       budget_s: float = 20) -> dict:
+    """Every quote whose current poster sets a key word apart and is still waiting (approve page or upload queue):
+    both colours out ('rerun', not current) and a bulk re-render request. `dry`: count only (Diagnostics).
+    Returns {queued, kept_on_shop, again}: `again` = quotes re-rendered this way once and STILL highlighted (an
+    engine fault: never queued twice, so it cannot loop; Diagnostics names them)."""
+    from . import pipeline as P
+    from .models import UploadTracking
+    base = base or QUOTES_DIR
+    out = {"queued": 0, "kept_on_shop": 0, "again": []}
+    rows = (db.query(ProcessedImage, SavedPoster)
+              .join(SavedPoster, SavedPoster.id == ProcessedImage.saved_poster_id)
+              .filter(ProcessedImage.project_id == proj.id, ProcessedImage.is_current == 1,
+                      ProcessedImage.review_status.in_(("pending", "approved")),
+                      SavedPoster.deleted_at.is_(None), SavedPoster.variant.isnot(None)).all())
+    by_quote: dict = {}
+    for pi, sp in rows:
+        by_quote.setdefault(sp.master_title_id, []).append((pi, sp))
+    on_shop = {t for (t,) in (db.query(SavedPoster.master_title_id)
+                              .join(UploadTracking, UploadTracking.saved_poster_id == SavedPoster.id)
+                              .filter(UploadTracking.status.in_(("uploaded", "uploading"))).distinct().all())}
+    done_dir = base / BULK_DONE_DIR
+    now, started = datetime.utcnow(), time.monotonic()
+    for title_id, pics in by_quote.items():
+        colours = {sp.variant: (pi, sp) for pi, sp in pics}
+        if not any(is_highlighted(poster_id_of(sp), pi.attempt, dict(COLOURS)[sp.variant], base)
+                   for pi, sp in colours.values()):
+            continue
+        if title_id in on_shop:
+            out["kept_on_shop"] += 1
+            continue
+        pid = poster_id_of(next(iter(colours.values()))[1])
+        if not pid:
+            continue
+        if done_dir.exists() and any(done_dir.glob(f"{pid}.*")):
+            out["again"].append(pid)
+            continue
+        out["queued"] += 1
+        if dry:
+            continue
+        if time.monotonic() - started > budget_s:     # the first tick has ~2,000: the rest next tick
+            out["queued"] -= 1
+            out["later"] = out.get("later", 0) + 1
+            continue
+        req = base / BULK_DIR
+        req.mkdir(parents=True, exist_ok=True)
+        tmp = req / f".{pid}.newlook.tmp"
+        tmp.write_text(pid, encoding="utf-8")
+        os.replace(tmp, req / f"{pid}.newlook")
+        for pi, _sp in colours.values():
+            pi.review_status, pi.is_current = "rerun", 0
+            pi.reviewed_at, pi.reviewed_by = now, "no highlights (2026-12-12)"
+        title = db.query(MasterTitle).filter_by(id=title_id).first()
+        if title is not None:
+            P.recompute_title_status(db, title)
+        db.commit()                              # per quote: a crash leaves the rest for the next tick
+    return out
 
 
 def page_counts(db: Session, proj: Project) -> dict:

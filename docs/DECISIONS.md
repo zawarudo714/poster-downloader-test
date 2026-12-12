@@ -5,6 +5,12 @@ A replaced decision stays here, marked SUPERSEDED, never deleted.
 Older decisions are tagged `DECIDED <date>` where they apply (in the docs and
 in `AUDIT.md`); search for `DECIDED` to find them.
 
+- 2026-12-12 · Quote posters: no key word set apart on any quote (v336).
+  Waiting posters with a highlight are re-rendered plain, most popular
+  first, before new quotes; the shop's posters stay. SUPERSEDES the
+  2026-12-08 "per quote only, never site-wide" for the highlight · owner:
+  "lets just get rid of keyword highlights", "i would rather i do popular
+  ones not leave them for last" · `quote_engine/DECISIONS.md`
 - 2026-12-10 · Quote posters: at least 20 posters between a quote's two
   colours, and never two of one colour in a row (v334, node 1.40.0). Hard
   rules: a poster that may not go waits, if need be until more quotes are

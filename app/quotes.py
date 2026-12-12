@@ -1093,6 +1093,19 @@ def retire_highlighted(db: Session, proj: Project, base: Path = None, *, dry: bo
     return out
 
 
+def rerendering_quotes(db: Session, proj: Project) -> int:
+    """Quotes with a re-render asked and no new version yet: a 'rerun' picture and no current one. The one count
+    the approve page, the Pipeline page and the Live status panel all show."""
+    from sqlalchemy import func
+    return (db.query(func.count(func.distinct(SavedPoster.master_title_id)))
+              .join(ProcessedImage, ProcessedImage.saved_poster_id == SavedPoster.id)
+              .filter(ProcessedImage.project_id == proj.id, SavedPoster.deleted_at.is_(None),
+                      ProcessedImage.review_status == "rerun",
+                      ~SavedPoster.id.in_(db.query(ProcessedImage.saved_poster_id)
+                                            .filter(ProcessedImage.is_current == 1)))
+              .scalar() or 0)
+
+
 def page_counts(db: Session, proj: Project) -> dict:
     """What the approve page's start screen says beside the renderer status."""
     from sqlalchemy import func
@@ -1101,9 +1114,7 @@ def page_counts(db: Session, proj: Project) -> dict:
                   .join(ProcessedImage, ProcessedImage.saved_poster_id == SavedPoster.id)
                   .filter(ProcessedImage.project_id == proj.id,
                           SavedPoster.deleted_at.is_(None), *cond).scalar() or 0)
-    rerendering = count(ProcessedImage.review_status == "rerun",
-                        ~SavedPoster.id.in_(db.query(ProcessedImage.saved_poster_id)
-                                              .filter(ProcessedImage.is_current == 1)))
+    rerendering = rerendering_quotes(db, proj)
     return {"parked": count(ProcessedImage.review_status == PARKED,
                             ProcessedImage.is_current == 1),
             "rerendering": rerendering,

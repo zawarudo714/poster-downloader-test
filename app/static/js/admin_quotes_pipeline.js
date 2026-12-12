@@ -37,6 +37,8 @@
   function render(d) {
     var r = d.runner || {}, s = d.stages || {};
     var state = r.state ? (STATE[r.state] || r.state) : 'has not reported yet';
+    // Which re-render (v337): the owner's own, or the site's re-render without a highlighted key word.
+    if (r.state === 're-rendering' && r.why === 'plain') state = 're-rendering a quote without its highlighted key word';
     var progress = s.total ? (n(s.rendered) + ' of ' + n(s.total) + ' rendered') : (n(s.rendered) + ' rendered');
     var html = '';
     if (d.storage_problem) {
@@ -79,7 +81,7 @@
       + need
       + (s.parked ? row('Quotes set aside (old re-render limit)', n(s.parked)) : '')
       + row('Quotes approved (uploaded ones included)', n(s.approved))
-      + row('Quotes being re-rendered', n(d.rerendering))
+      + row('Quotes being re-rendered (yours first, then the most popular)', n(d.rerendering))
       + row('Quotes dropped', n(s.dropped))
       + '</tbody></table></div>';
 

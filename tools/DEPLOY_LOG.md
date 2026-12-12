@@ -15,6 +15,7 @@ cost far more to read, answer a different question, and on a mounted working
 copy `git status` cannot refresh its index — it reports stale answers with
 no warning.
 
+- **2026-12-12 11:49** · `[178.105.34.144]` · `ebc5ab48` · v336 · v336: quote posters: no key word set apart on any quote; waiting highlighted ones are re-rendered plain, most popular first, before new quotes
 - **2026-12-10 21:05** · `[178.105.34.144]` · `b51b57c5` · v335 · v335: quote posters: the size slider is nudged one pixel at a time, so the round beach towel no longer fails posters like To Kill a Mockingbird (node 1.41.0)
 - **2026-12-10 12:33** · `[178.105.34.144]` · `74e74b81` · v334 · v334: quote posters: at least 20 posters between a quote's two colours and never two of one colour in a row, kept after failed uploads too (node 1.40.0); Pipeline page says how many more quotes to approve before the next run
 - **2026-12-10 09:26** · `[178.105.34.144]` · `44914349` · v333 · v333: quotes Pipeline page: every number recounted; finished-not-on-the-site, whole quotes waiting and today's uploads now say what they count
@@ -44,4 +45,3 @@ no warning.
 - **2026-12-05 09:26** · `[178.105.34.144]` · `f17a7560` · v309 · v309: rename a title from the zoom, middle-click zoom with drag, Approve Artwork reads step 1 | photo | step 2, compare overlay removed
 - **2026-12-04 12:55** · `[178.105.34.144]` · `7dd32a6f` · v308 · v308: one upload run a day at 03:00 (6 h window, failed uploads retried after 60 min)
 - **2026-12-04 12:30** · `[178.105.34.144]` · `9fa5db36` · v307 · v307: refused-batch warning clears once a later batch of its step is taken
-- **2026-12-03 14:43** · `[178.105.34.144]` · `eb20ad86` · v306 · v306: RE-EDIT a live poster (title search button, RE-EDITS door, live painting, DOWNLOAD, REPLACED ON FAA)

@@ -292,10 +292,13 @@ def _pulse_projects(db: Session, proj, node_names: list) -> dict:
     # in QUOTES — one decision covers a quote's White and Black — with the
     # same helper its nav badge uses, so the panel and the badge agree.
     from .. import quotes_view as QV
+    from .. import quotes as Q
+    rerendering = {}
     for p in projects:
         if QV.is_quotes(p):
             to_approve[p.id] = QV._current_quotes(
                 db, p, ProcessedImage.review_status == "pending")
+            rerendering[p.id] = Q.rerendering_quotes(db, p)
 
     out = []
     for p in projects:
@@ -315,6 +318,8 @@ def _pulse_projects(db: Session, proj, node_names: list) -> dict:
             "to_step2": max(0, step2_waiting.get(p.id, 0) - step2_out.get(p.id, 0)),
             "to_approve": to_approve.get(p.id, 0),
             "to_upload": to_upload.get(p.id, 0),
+            # Quotes sent back to the renderer, no new version yet (v337).
+            "rerendering": rerendering.get(p.id, 0),
             # What the WINDOWS MACHINE is doing for this project right now.
             "node": {"uploading": uploading.get(p.id, 0),
                      "painting": painting_node.get(p.id, 0),
@@ -335,8 +340,15 @@ def _pulse_projects(db: Session, proj, node_names: list) -> dict:
             age = int(time.time() - (Q.QUOTES_DIR / "runner_status.json").stat().st_mtime)
         except OSError:
             pass
-        renderer = {"project": rp.slug, "age_s": age,
-                    **{k: st.get(k) for k in ("state", "current", "done", "total",
+        # `current` is the engine's poster id; the owner never sees raw ids
+        # (2026-12-08): the panel shows the titles the site knows instead.
+        from .. import quotes_view as QV
+        try:
+            titles = QV.working_on(db, st)["titles"]
+        except Exception:      # noqa: BLE001 — the panel must never 500
+            titles = []
+        renderer = {"project": rp.slug, "age_s": age, "titles": titles,
+                    **{k: st.get(k) for k in ("state", "why", "done", "total",
                                               "ready", "needs_look", "failed",
                                               "reason", "last_error", "at")}}
     return {"projects": out, "shared_jobs": shared_jobs, "renderer": renderer}

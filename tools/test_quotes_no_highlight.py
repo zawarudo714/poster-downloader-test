@@ -183,6 +183,10 @@ R.harvest = lambda *a_, **k: None
 R.do_requests({})
 ok(len(list(R.BULK_DONE.glob("m-mid.*.newlook"))) == 1 and not (R.BULK / "m-mid.newlook").exists(),
    "a done bulk request goes to requests/bulk-done/")
+ok(R.load(R.STATUS, {}).get("why") == "plain", "the status says it is a re-render without the highlight")
+(R.REQ / "own-3.newlook").write_text("z-pop", encoding="utf-8")
+R.do_requests({})
+ok(R.load(R.STATUS, {}).get("why") == "yours", "and for the owner's own: one he sent back")
 
 print("ALL PASS" if not FAILS else f"{len(FAILS)} FAILED")
 sys.exit(1 if FAILS else 0)

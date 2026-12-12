@@ -154,9 +154,14 @@
     var p = byslug[r.project];
     var state = r.state || '';
     var tone = R_TONE[state] || 'idle';
+    // Which re-render (v337): one the owner sent back, or the site's own
+    // re-render without a highlighted key word (2026-12-12).
+    var say = state === 're-rendering' && r.why === 'plain' ? 're-rendering, no highlight'
+      : state === 're-rendering' && r.why === 'yours' ? 're-rendering one you sent back'
+      : (R_SAY[state] || state);
     var out = row(tone === 'bad' ? 'pp-alarm' : '',
       dot(tone) + 'Renderer ' + tag(p, 'Renders ' + (p ? p.name : 'its project')),
-      esc(state ? (R_SAY[state] || state) : 'no report yet'),
+      esc(state ? say : 'no report yet'),
       // Approve Artwork of the RENDERER's project: from inside another
       // project that link would open that project's queue instead.
       { href: p && !p.active ? '/admin/project/' + p.slug : '/admin/pipeline/review',
@@ -177,8 +182,9 @@
       var last = String(r.last_error).trim().split('\n').pop();
       out += row('pp-indent pp-bad-row', esc(last), '', { title: r.last_error });
     }
-    if (state === 're-rendering' && r.current) {
-      out += row('pp-indent pp-quiet', 'on ' + esc(r.current), '');
+    // The quote's title, never the engine's id (owner, 2026-12-08).
+    if (state === 're-rendering' && r.titles && r.titles.length) {
+      out += row('pp-indent pp-quiet', 'on ' + esc(r.titles.join(', ')), '');
     }
     var extra = [];
     if (r.failed) extra.push(num(r.failed) + ' failed');
@@ -235,6 +241,10 @@
       { href: here('/admin/pipeline/review'),
         title: p.sourcing ? 'Pictures waiting for you on Approve Artwork.'
           : 'Titles waiting for you on Approve Artwork (one decision covers all of a title\'s pictures).' });
+    if (p.rerendering) lines += row('', dot('busy') + 're-rendering', num(p.rerendering),
+      { href: here('/admin/pipeline'),
+        title: 'Quotes back at the renderer. The ones you sent back go first, then the '
+               + 'rest, most popular first. Each comes back to Approve Artwork.' });
     if (p.to_upload) lines += row('', dot('queue') + 'waiting to upload', num(p.to_upload),
       { href: here('/admin/pipeline') });
     if (p.active && d.run && !d.run.running) {

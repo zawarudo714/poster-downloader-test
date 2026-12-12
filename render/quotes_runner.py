@@ -101,6 +101,8 @@ def status(state, **kw):
     s = load(STATUS, {})
     if state != "paused":
         s.pop("reason", None)
+    if state != "re-rendering":
+        s.pop("why", None)                # "yours" / "plain": only true while re-rendering
     s.pop("given_up", None)
     s.update(kw, at=now(), done=len(read_csv(OUT / "done.csv")), ready=max(0, len(read_csv(READY))),
              needs_look=len(read_csv(OUT / "needs-a-look.csv")), failed=len(read_csv(OUT / "failed.csv")),
@@ -452,7 +454,8 @@ def do_requests(state):
     dest = done_dir if home else REQ / "bad"
     dest.mkdir(parents=True, exist_ok=True)
     if home:
-        status("re-rendering", current=pid)
+        # yours = the owner sent it back; plain = the site's bulk re-render without a highlighted key word (2026-12-12)
+        status("re-rendering", current=pid, why="plain" if done_dir == BULK_DONE else "yours")
         rows, hdr = batch_rows(home)
         before = latest_version(pid)
         rc = engine("newlook", str(write_chunk(*with_avoid([pid], rows, hdr), "newlook.csv")), str(OUT), pid)

@@ -87,6 +87,12 @@ from .utils import saved_poster_path
 MAX_ROWS = 200
 
 
+def _prerendered() -> tuple:
+    """Processors whose pictures come finished from a renderer (quote posters)."""
+    from .pipeline import PRERENDERED_PROCESSORS
+    return tuple(PRERENDERED_PROCESSORS)
+
+
 @dataclass
 class Finding:
     what: str                      # one line, plain language
@@ -1908,7 +1914,14 @@ def check_generations_share_a_file(db: Session, scope: Scope) -> CheckResult:
                # of one. Without this every poster waiting for approval would
                # be reported as sharing a file with its own siblings.
                .filter(ProcessedImage.storage_path.isnot(None),
-                       ProcessedImage.storage_path != "")
+                       ProcessedImage.storage_path != "",
+                       # A quote re-render REPLACES its files on purpose (export.py's
+                       # layout keeps the number and the folder; the owner only ever
+                       # picks the newest). Not a loss: 182 false findings, 2026-12-12.
+                       or_(ProcessedImage.project_id.is_(None),
+                           ~ProcessedImage.project_id.in_(
+                               db.query(Project.id).filter(
+                                   Project.processor.in_(_prerendered())))))
                .group_by(ProcessedImage.saved_poster_id,
                          ProcessedImage.storage_path)
                .having(func.count(ProcessedImage.id) > 1))
@@ -3499,17 +3512,21 @@ def check_external_ids_are_sound(db: Session, scope: Scope) -> CheckResult:
     """
     from sqlalchemy import func
 
-    dupes = (db.query(MasterTitle.external_id, func.count(MasterTitle.id))
+    # Grouped per project: with every project scanned, travel's title 1 and
+    # quote 1 were counted as one number shared (2,146 false errors on
+    # 2026-12-12). external_id is unique only inside one project.
+    dupes = (db.query(MasterTitle.project_id, MasterTitle.external_id, func.count(MasterTitle.id))
                .filter(scope.titles, MasterTitle.external_id.isnot(None))
-               .group_by(MasterTitle.external_id)
+               .group_by(MasterTitle.project_id, MasterTitle.external_id)
                .having(func.count(MasterTitle.id) > 1)
                .all())
     missing = (db.query(func.count(MasterTitle.id))
                  .filter(scope.titles, MasterTitle.external_id.is_(None))
                  .scalar() or 0)
 
-    rows = [Finding(f"title number {ext}", f"{n} titles share this number", "/admin/master")
-            for ext, n in dupes[:MAX_ROWS]]
+    rows = [Finding(f"title number {ext}", f"{n} titles share this number", "/admin/master",
+                    project=scope.label(pid))
+            for pid, ext, n in dupes[:MAX_ROWS]]
     if missing:
         rows.append(Finding("no number at all",
                             f"{missing} title(s) have no external_id, so no "

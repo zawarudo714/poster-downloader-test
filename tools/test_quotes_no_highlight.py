@@ -1,8 +1,8 @@
 """
-Behaviour test: no key word set apart on any quote poster (owner 2026-12-12,
-quote_engine/DECISIONS.md). Two halves:
+Behaviour test: no key word set apart (owner 2026-12-12) and no plum or green
+(owner 2026-12-16) on any quote poster (quote_engine/DECISIONS.md). Two halves:
 
-Site (app/quotes.retire_highlighted, run by every import tick):
+Site (app/quotes.retire_unwanted, run by every import tick):
   * a quote whose poster sets a key word apart and waits for approval: both
     colours off the approve page ('rerun', not current) and a bulk request;
   * one approved and waiting for upload: off the upload queue too;
@@ -112,7 +112,7 @@ ok([q[0] for q in P.quotes_queue(db, acc.id, proj)] != [], "positive control: qu
 diag = D.check_quotes_no_highlight(db, D.Scope(db))
 ok(diag.count == 2, f"Diagnostics red before: 2 quotes wait highlighted ({diag.count}: {diag.title})")
 
-got = Q.retire_highlighted(db, proj, QD)
+got = Q.retire_unwanted(db, proj, QD)
 ok(got["queued"] == 2 and got["kept_on_shop"] == 2 and got["again"] == [], f"2 taken off, 2 kept for the shop ({got})")
 for pid in (a, d):
     ok(all(p.review_status == "rerun" and not p.is_current for p in pics(pid)),
@@ -124,7 +124,7 @@ for pid in (b, e, c, f):
     ok(not (bulk / f"{pid}.newlook").exists(), f"{pid}: no request")
 ok(all(q[0] != db.query(M.MasterTitle).filter_by(external_id=4).one().id for q in P.quotes_queue(db, acc.id, proj)),
    "quote 4 is off the upload queue")
-ok(Q.retire_highlighted(db, proj, QD)["queued"] == 0, "a second tick does nothing")
+ok(Q.retire_unwanted(db, proj, QD)["queued"] == 0, "a second tick does nothing")
 diag = D.check_quotes_no_highlight(db, D.Scope(db))
 ok(diag.count == 0, f"Diagnostics green after ({diag.title})")
 
@@ -132,29 +132,85 @@ ok(diag.count == 0, f"Diagnostics green after ({diag.title})")
 g = quote(7, HL)
 (QD / "requests" / "bulk-done").mkdir(parents=True, exist_ok=True)
 (QD / "requests" / "bulk-done" / f"{g}.newlook").write_text(g, encoding="utf-8")
-got = Q.retire_highlighted(db, proj, QD)
-ok(got["queued"] == 0 and got["again"] == [g] and not (bulk / f"{g}.newlook").exists()
+got = Q.retire_unwanted(db, proj, QD)
+ok(got["queued"] == 0 and got["again"] == [(g, "highlight")] and not (bulk / f"{g}.newlook").exists()
    and all(p.is_current for p in pics(g)), f"came back highlighted: not queued again ({got})")
 ok(D.check_quotes_no_highlight(db, D.Scope(db)).count == 1, "and Diagnostics names it")
 ok(D.check_quotes_no_highlight in D.CHECKS, "that check is on the Diagnostics list")
 
 # the time budget: nothing started past it, the rest next tick
 h = quote(8, HL)
-got = Q.retire_highlighted(db, proj, QD, budget_s=-1)
+got = Q.retire_unwanted(db, proj, QD, budget_s=-1)
 ok(got["queued"] == 0 and got.get("later") == 1 and all(p.is_current for p in pics(h)), f"over budget: left ({got})")
-ok(Q.retire_highlighted(db, proj, QD)["queued"] == 1, "taken off on the next tick")
+ok(Q.retire_unwanted(db, proj, QD)["queued"] == 1, "taken off on the next tick")
 
 # the importer's tick (every 60 s on the server) does it
 k = quote(9, HL)
 (QD / "ready.csv").write_text("id,number,quote_id,version,finished,folder\nnone-0,999,1,1,x,none-0.v1\n",
                               encoding="utf-8")
 got = Q.import_ready(db, base=QD)
-ok((got.get("no_highlight") or {}).get("queued") == 1 and all(not p.is_current for p in pics(k)),
-   f"the import tick takes them off ({got.get('no_highlight')})")
+ok((got.get("retired") or {}).get("queued") == 1 and all(not p.is_current for p in pics(k)),
+   f"the import tick takes them off ({got.get('retired')})")
+
+# ── plum and green (owner 2026-12-16) ────────────────────────────────────
+from PIL import Image, ImageDraw  # noqa: E402
+NEUTRAL = {"white": ("#f8f6f1", "#161514"), "black": ("#171513", "#ece6d8")}
+INKS = {"plum": {"white": "#46223b", "black": "#a8749a"}, "green": {"white": "#26432b", "black": "#7fa077"},
+        "teal": {"white": "#173f44", "black": "#6aa39e"}, "red": {"white": "#6e2219", "black": "#c0563f"}}
+
+
+def coloured(n, ink, shows=True, paper=None, **kw):
+    """A quote given `ink`; its previews print the credit in it (shows) or everything in the neutral ink."""
+    pid = quote(n, PLAIN + [{"token": f"ink:{ink}", "part": "Second colour", "name": ink}], **kw)
+    for c_, (bg, fg) in NEUTRAL.items():
+        im = Image.new("RGB", (1200, 780), (paper or {}).get(c_, bg))
+        d_ = ImageDraw.Draw(im)
+        d_.rectangle((200, 200, 1000, 400), fill=fg)
+        d_.rectangle((500, 600, 700, 620), fill=INKS[ink][c_] if shows else fg)
+        im.save(QD / "ready" / f"{pid}.v1" / f"preview-{c_}.jpg", quality=88)
+    return pid
+
+
+cbulk = QD / "requests" / "bulk-colour"
+plum, green = coloured(20, "plum"), coloured(21, "green")
+unseen = coloured(22, "plum", shows=False)                      # given plum, prints nothing in it
+tinted = coloured(23, "green", shows=False, paper={"black": "#243630"})   # a black paper that leans blue-green
+teal, red = coloured(24, "teal"), coloured(25, "red")
+sold = coloured(26, "plum", status="approved", upload="uploaded")
+blind = coloured(27, "green")
+for c_ in NEUTRAL:
+    (QD / "ready" / f"{blind}.v1" / f"preview-{c_}.jpg").unlink()
+(QD / "requests" / "bulk-done" / f"{plum}.20261213-000000.newlook").write_text(plum, encoding="utf-8")
+for c_ in NEUTRAL:
+    ok(Q.banned_ink(plum, 1, c_, QD) == "plum" and Q.banned_ink(green, 1, c_, QD) == "green",
+       f"plum and green are seen on the {c_} poster")
+ok(not any(Q.banned_ink(x, 1, c_, QD) for x in (unseen, tinted, teal, red) for c_ in NEUTRAL),
+   "not found: a colour given but not printed, a tinted black paper, teal, red")
+ok(D.check_quotes_no_highlight(db, D.Scope(db)).count == 4, "Diagnostics red: 3 in a banned colour + the one named above")
+kept_before = Q.retire_unwanted(db, proj, QD, dry=True)["kept_on_shop"]
+got = Q.retire_unwanted(db, proj, QD)
+ok(got["queued"] == got["colour"] == 3 and got["highlight"] == 0, f"plum, green and the one with no preview are taken off ({got})")
+for pid in (plum, green, blind):
+    ok((cbulk / f"{pid}.newlook").exists() and not (bulk / f"{pid}.newlook").exists()
+       and all(p.review_status == "rerun" and not p.is_current for p in pics(pid)),
+       f"{pid}: off the approve page, a request in bulk-colour (also when it went through bulk before)")
+for pid in (unseen, tinted, teal, red, sold):
+    ok(all(p.is_current for p in pics(pid)) and not (cbulk / f"{pid}.newlook").exists(), f"{pid}: left where it is")
+ok(kept_before == 3, f"the plum one on the shop is counted as kept ({kept_before})")
+(QD / "requests" / "bulk-colour-done").mkdir(parents=True, exist_ok=True)
+back = coloured(28, "green")
+(QD / "requests" / "bulk-colour-done" / f"{back}.20261216-000000.newlook").write_text(back, encoding="utf-8")
+got = Q.retire_unwanted(db, proj, QD)
+ok(got["queued"] == 0 and (back, "colour") in got["again"], f"came back green: named, never queued twice ({got})")
 
 # ── the renderer ─────────────────────────────────────────────────────────
 rows, hdr = R.with_avoid(["x"], {"x": {"id": "x", "quote": "q"}}, ["id", "quote"])
-ok(rows[0]["avoid"] == "group:highlight" and "avoid" in hdr, "every engine CSV avoids group:highlight")
+ok(rows[0]["avoid"] == "group:highlight; ink:plum; ink:green" and "avoid" in hdr,
+   "every engine CSV avoids group:highlight, plum and green")
+ok({t[4:] for t in R.ALWAYS_AVOID if t.startswith("ink:")} == set(Q.BANNED_INKS),
+   "the renderer avoids exactly the colours the site takes off")
+ok({(QD / a_, QD / b_) for a_, b_, _ in Q.RETIRE.values()} == set(R.BULKS.values()),
+   "the renderer reads every folder the site writes")
 R.batches = lambda: [Path("part-01"), Path("part-02")]
 R.batch_rows = lambda path: ({k: {"id": k} for k in {"part-01": ["z-pop", "m-mid"], "part-02": ["a-low"]}[path.name]}, ["id"])
 for d_ in (R.REQ, R.BULK):
@@ -164,15 +220,15 @@ for name in ("a-low", "m-mid", "z-pop"):
 (R.REQ / "own-1.newlook").write_text("own-1", encoding="utf-8")
 held = [False]
 R.held_back = lambda: held[0]
-req, dest = R.next_request()
+req, dest, why = R.next_request()
 ok(req.name == "own-1.newlook" and dest == R.REQ / "done", "the owner's own request first")
 (R.REQ / "own-1.newlook").unlink()
-req, dest = R.next_request()
+req, dest, why = R.next_request()
 ok(req.stem == "z-pop" and dest == R.BULK_DONE, f"then the most popular bulk one, not by name ({req.stem})")
 (R.BULK / "z-pop.newlook").unlink()
 ok(R.next_request()[0].stem == "m-mid", "then the next most popular")
 held[0] = True
-ok(R.next_request() == (None, None), "bulk waits while new rendering is held (disk, unpushed files)")
+ok(R.next_request() == (None, None, None), "bulk waits while new rendering is held (disk, unpushed files)")
 (R.REQ / "own-2.newlook").write_text("own-2", encoding="utf-8")
 ok(R.next_request()[0].stem == "own-2", "the owner's own request still goes while held")
 (R.REQ / "own-2.newlook").unlink()
@@ -187,6 +243,22 @@ ok(R.load(R.STATUS, {}).get("why") == "plain", "the status says it is a re-rende
 (R.REQ / "own-3.newlook").write_text("z-pop", encoding="utf-8")
 R.do_requests({})
 ok(R.load(R.STATUS, {}).get("why") == "yours", "and for the owner's own: one he sent back")
+
+# plum/green requests: the same line, by popularity across both folders; one new look answers every request
+CB, CD = R.BULKS["colour"]
+CB.mkdir(parents=True, exist_ok=True)
+for f_ in list(R.BULK.glob("*.newlook")) + list(CB.glob("*.newlook")):
+    f_.unlink()
+(R.BULK / "m-mid.newlook").write_text("m-mid", encoding="utf-8")
+(CB / "z-pop.newlook").write_text("z-pop", encoding="utf-8")
+(CB / "a-low.newlook").write_text("a-low", encoding="utf-8")
+ok(R.next_request()[0].stem == "z-pop", "the most popular first, whatever the reason")
+R.do_requests({})
+ok(R.load(R.STATUS, {}).get("why") == "colour" and any(CD.glob("z-pop.*.newlook")), "why = colour, done in bulk-colour-done/")
+(R.REQ / "a-low.newlook").write_text("a-low", encoding="utf-8")
+R.do_requests({})
+ok(not (CB / "a-low.newlook").exists() and not any(CD.glob("a-low.*")) and (R.BULK / "m-mid.newlook").exists(),
+   "sent back by the owner too: rendered once, the site's own request for it goes, others stay")
 
 print("ALL PASS" if not FAILS else f"{len(FAILS)} FAILED")
 sys.exit(1 if FAILS else 0)

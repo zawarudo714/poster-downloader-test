@@ -15,6 +15,7 @@ cost far more to read, answer a different question, and on a mounted working
 copy `git status` cannot refresh its index — it reports stale answers with
 no warning.
 
+- **2026-12-12 14:27** · `[178.105.34.144]` · `635df70d` · v338 · v338: approve page renderer line in plain words (which re-render, X of 9,752 quotes rendered so far)
 - **2026-12-12 12:02** · `[178.105.34.144]` · `6bf16d35` · v337 · v337: quote posters: the status panels name the quote being re-rendered, say which kind, and count quotes waiting to re-render; two Diagnostics false alarms fixed
 - **2026-12-12 11:49** · `[178.105.34.144]` · `ebc5ab48` · v336 · v336: quote posters: no key word set apart on any quote; waiting highlighted ones are re-rendered plain, most popular first, before new quotes
 - **2026-12-10 21:05** · `[178.105.34.144]` · `b51b57c5` · v335 · v335: quote posters: the size slider is nudged one pixel at a time, so the round beach towel no longer fails posters like To Kill a Mockingbird (node 1.41.0)
@@ -44,4 +45,3 @@ no warning.
 - **2026-12-05 09:50** · `[178.105.34.144]` · `a630b052` · v311 · v311: the node's room question opens the daily upload window too, and answers 0 outside it
 - **2026-12-05 09:43** · `[178.105.34.144]` · `50e5065a` · v310 · v310: endless sign-in (400-day cookie renewed on use), middle-click only toggles zoom, quick notes typed once
 - **2026-12-05 09:26** · `[178.105.34.144]` · `f17a7560` · v309 · v309: rename a title from the zoom, middle-click zoom with drag, Approve Artwork reads step 1 | photo | step 2, compare overlay removed
-- **2026-12-04 12:55** · `[178.105.34.144]` · `7dd32a6f` · v308 · v308: one upload run a day at 03:00 (6 h window, failed uploads retried after 60 min)

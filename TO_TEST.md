@@ -1598,6 +1598,11 @@ RETRY on it once.
 - Approve Artwork start screen (v338): the renderer line reads, for example, "re-rendering, no highlight · 2,173 of 9,752
   quotes rendered so far". The 2,173 does not move while quotes are re-rendered.
 
+## 136. QUOTE POSTERS: NO PLUM, NO GREEN — v339
+- Approve Artwork: no poster prints anything in plum (pink on black) or green. About 309 quotes that did show as
+  re-rendering and come back in another colour, most popular first, before any new quote.
+- Teal (a blue-green) is still used.
+
 ## NOT ON THIS LIST, ON PURPOSE
 
 **Re-importing the catalogue.** No longer needed at all — corrected

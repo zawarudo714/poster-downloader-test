@@ -321,7 +321,7 @@ _meta["manifest"]["black"]["look"] = json.dumps(dict(json.loads(_meta["manifest"
 _meta["manifest"]["white"]["look_parts"] = json.dumps(
     [{"token": "keyword:plain", "part": "Key word", "name": "No highlighted key word"}])
 _meta_p.write_text(json.dumps(_meta), encoding="utf-8")
-Q._highlight_seen.clear()
+Q._look_seen.clear()
 with open(QD / "rerender_failed.csv", "w", encoding="utf-8", newline="") as f:
     f.write("id,at,why\n" + f"{pid2},{datetime.now().isoformat(timespec='seconds')},failed: no look left\n")
 got = Q.import_ready(db, base=QD)

@@ -5,6 +5,12 @@ A replaced decision stays here, marked SUPERSEDED, never deleted.
 Older decisions are tagged `DECIDED <date>` where they apply (in the docs and
 in `AUDIT.md`); search for `DECIDED` to find them.
 
+- 2026-12-16 · Quote posters: no plum and no green second colour (v339).
+  Waiting posters that show one are re-rendered, most popular first, before
+  new quotes; the shop's posters stay (his 2026-12-12 answer). Teal, red,
+  blue and ochre stay · owner: "i dont like the pink color (i assume its
+  plum?) remove it, together with the green color" ·
+  `quote_engine/DECISIONS.md`, `quotes.retire_unwanted`
 - 2026-12-12 · Quote posters: no key word set apart on any quote (v336).
   Waiting posters with a highlight are re-rendered plain, most popular
   first, before new quotes; the shop's posters stay. SUPERSEDES the

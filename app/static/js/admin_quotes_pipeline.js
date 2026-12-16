@@ -39,6 +39,7 @@
     var state = r.state ? (STATE[r.state] || r.state) : 'has not reported yet';
     // Which re-render (v337): the owner's own, or the site's re-render without a highlighted key word.
     if (r.state === 're-rendering' && r.why === 'plain') state = 're-rendering a quote without its highlighted key word';
+    if (r.state === 're-rendering' && r.why === 'colour') state = 're-rendering a quote without its plum or green';
     var progress = s.total ? (n(s.rendered) + ' of ' + n(s.total) + ' rendered') : (n(s.rendered) + ' rendered');
     var html = '';
     if (d.storage_problem) {

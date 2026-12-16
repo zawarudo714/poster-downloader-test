@@ -68,9 +68,12 @@ MAX_UNPUSHED = 200             # finished quotes holding full-size files on the 
 MIN_FREE = 15e9                # bytes free on the server disk below which rendering waits
 ONCE = os.environ.get("QUOTES_ONCE") == "1"      # tests: stop at the first idle turn
 BULK, BULK_DONE = REQ / "bulk", REQ / "bulk-done"
+# The site's own re-renders, one folder per reason (app/quotes.RETIRE): what `why` says -> (requests, done).
+BULKS = {"plain": (BULK, BULK_DONE), "colour": (REQ / "bulk-colour", REQ / "bulk-colour-done")}
 # Avoided on EVERY quote, on top of its own list (owner 2026-12-12, quote_engine/DECISIONS.md): no key word or phrase
 # is ever set apart. The owner re-rendered mostly because the labeller's key word "doesn't sound right".
-ALWAYS_AVOID = ("group:highlight",)
+# Plum and green (owner 2026-12-16: "i dont like the pink color ... remove it, together with the green color").
+ALWAYS_AVOID = ("group:highlight", "ink:plum", "ink:green")
 
 
 def now():
@@ -432,21 +435,21 @@ def popularity():
 
 
 def next_request():
-    """(request file, where it goes when done), or (None, None). The owner's own first: he waits on those. Then the
+    """(request file, where it goes when done, why), or three Nones. The owner's own first: he waits on those. Then the
     site's bulk ones, most popular quote first, and only while new rendering would not be held (disk, unpushed files)."""
     own = sorted(REQ.glob("*.newlook")) if REQ.exists() else []
     if own:
-        return own[0], REQ / "done"
-    bulk = list(BULK.glob("*.newlook")) if BULK.exists() else []
+        return own[0], REQ / "done", "yours"
+    bulk = [(p, done, why) for why, (folder, done) in BULKS.items() if folder.exists() for p in folder.glob("*.newlook")]
     if not bulk or held_back():
-        return None, None
+        return None, None, None
     order = popularity()
-    return min(bulk, key=lambda p: (order.get(p.stem, len(order)), p.name)), BULK_DONE
+    return min(bulk, key=lambda x: (order.get(x[0].stem, len(order)), x[0].name))
 
 
 def do_requests(state):
     """One re-render request (next_request). Returns True if one was handled."""
-    req, done_dir = next_request()
+    req, done_dir, reason = next_request()
     if req is None:
         return False
     pid = req.read_text(encoding="utf-8").strip() or req.stem
@@ -454,8 +457,9 @@ def do_requests(state):
     dest = done_dir if home else REQ / "bad"
     dest.mkdir(parents=True, exist_ok=True)
     if home:
-        # yours = the owner sent it back; plain = the site's bulk re-render without a highlighted key word (2026-12-12)
-        status("re-rendering", current=pid, why="plain" if done_dir == BULK_DONE else "yours")
+        # yours = the owner sent it back; plain = the site's bulk re-render without a highlighted key word
+        # (2026-12-12); colour = the one without plum or green (2026-12-16)
+        status("re-rendering", current=pid, why=reason)
         rows, hdr = batch_rows(home)
         before = latest_version(pid)
         rc = engine("newlook", str(write_chunk(*with_avoid([pid], rows, hdr), "newlook.csv")), str(OUT), pid)
@@ -474,6 +478,11 @@ def do_requests(state):
     else:
         print(now(), f"request for unknown id {pid}: moved to requests/bad", flush=True)
     os.replace(req, dest / f"{req.stem}.{datetime.datetime.now():%Y%m%d-%H%M%S}.newlook")
+    # One new look answers every request for that quote: without this, a quote the owner sent back from a page he
+    # had open while the site queued it too was rendered twice, the second over the one he was judging (2026-12-16).
+    if home:
+        for folder, _done in BULKS.values():
+            (folder / f"{pid}.newlook").unlink(missing_ok=True)
     harvest(state)
     return True
 

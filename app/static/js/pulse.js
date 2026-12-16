@@ -157,6 +157,7 @@
     // Which re-render (v337): one the owner sent back, or the site's own
     // re-render without a highlighted key word (2026-12-12).
     var say = state === 're-rendering' && r.why === 'plain' ? 're-rendering, no highlight'
+      : state === 're-rendering' && r.why === 'colour' ? 're-rendering, no plum or green'
       : state === 're-rendering' && r.why === 'yours' ? 're-rendering one you sent back'
       : (R_SAY[state] || state);
     var out = row(tone === 'bad' ? 'pp-alarm' : '',

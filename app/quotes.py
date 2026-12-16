@@ -227,10 +227,10 @@ def import_ready(db: Session, *, base: Path = None, budget_s: float = TICK_BUDGE
         db.rollback()
         log.warning("Quote re-render failures not applied (tried again next tick): %s", e)
     try:
-        out["no_highlight"] = retire_highlighted(db, proj, base)
+        out["retired"] = retire_unwanted(db, proj, base)
     except Exception as e:                          # noqa: BLE001 — never blocks importing
         db.rollback()
-        log.warning("Highlighted quote posters not taken off (tried again next tick): %s", e)
+        log.warning("Unwanted quote posters not taken off (tried again next tick): %s", e)
     problem = storage_problem(db, proj)
     if problem:
         out["blocked"] = problem
@@ -995,7 +995,7 @@ def request_rerender(db: Session, processed: ProcessedImage, *, by: str,
 
 
 # ═════════════════════════════════════════════════════════════════════════
-#  NO HIGHLIGHTED KEY WORD (owner, 2026-12-12)
+#  NO HIGHLIGHTED KEY WORD, NO PLUM, NO GREEN (owner, 2026-12-12 and 2026-12-16)
 # ═════════════════════════════════════════════════════════════════════════
 # The owner re-rendered mostly because the key word set apart "doesn't sound
 # right". From 2026-12-12 the renderer avoids `group:highlight` on every quote
@@ -1004,17 +1004,32 @@ def request_rerender(db: Session, processed: ProcessedImage, *, by: str,
 # requests/bulk/<id>.newlook, which the renderer takes after the owner's own
 # requests, most popular quote first. A quote with a colour on the shop or
 # uploading is left as it is (the owner: the shop keeps its posters).
+#
+# NO PLUM AND NO GREEN (owner, 2026-12-16: "i dont like the pink color ...
+# remove it, together with the green color"): the same two halves. The
+# renderer avoids `ink:plum` and `ink:green` on every quote, and a waiting
+# poster that SHOWS one is re-rendered through requests/bulk-colour/ (its own
+# folder: "already re-rendered once for this reason" is asked per reason, and
+# nearly every quote has been through requests/bulk/). Shows, not "was given":
+# MEASURED 2026-12-16, 4 in 10 posters given one of them print nothing in it.
 BULK_DIR, BULK_DONE_DIR = Path("requests") / "bulk", Path("requests") / "bulk-done"
-_highlight_seen: dict = {}                       # (poster id, version) -> highlighted, read from meta.json once
+COLOUR_DIR, COLOUR_DONE_DIR = Path("requests") / "bulk-colour", Path("requests") / "bulk-colour-done"
+# Engine ink name -> its hue band in degrees (white and black posters, the lightened small text too). The renderer's
+# half is quotes_runner.ALWAYS_AVOID; tools/test_quotes_no_highlight.py holds the two together.
+BANNED_INKS = {"plum": (280, 350), "green": (75, 170)}
+# reason -> (request folder, done folder, what reviewed_by says)
+RETIRE = {"highlight": (BULK_DIR, BULK_DONE_DIR, "no highlights (2026-12-12)"),
+          "colour": (COLOUR_DIR, COLOUR_DONE_DIR, "no plum or green (2026-12-16)")}
+_look_seen: dict = {}                            # (poster id, version, colour) -> its look tokens, read once
+_ink_seen: dict = {}                             # the same key -> the banned ink it shows, or ""
 
 
-def is_highlighted(pid: str, version: int, colour: str, base: Path = None) -> Optional[bool]:
-    """Does this poster set a key word apart? True when its look parts hold `group:highlight`: the parts the engine
-    recorded (look_parts), else avoid.parts() of its raw look, the same rule look_parts() shows the owner and the
-    2026-12-12 count used (4,436 of 4,556 rendered). None = nothing to read: the poster stays where it is."""
+def _look_tokens(pid: str, version: int, colour: str, base: Path = None) -> Optional[list]:
+    """The tokens of this poster's look: the parts the engine recorded (look_parts), else avoid.parts() of its raw
+    look, the same rule look_parts() shows the owner. None = nothing to read."""
     base = base or QUOTES_DIR
     key = (pid, int(version or 1), colour)
-    if key not in _highlight_seen:
+    if key not in _look_seen:
         try:
             meta = json.loads((base / "ready" / f"{pid}.v{key[1]}" / "meta.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -1030,20 +1045,65 @@ def is_highlighted(pid: str, version: int, colour: str, base: Path = None) -> Op
                 toks = [x["token"] for x in got] or None
             except (KeyError, TypeError, ValueError):
                 toks = None
-        _highlight_seen[key] = None if toks is None else "group:highlight" in toks
-    return _highlight_seen[key]
+        _look_seen[key] = toks
+    return _look_seen[key]
 
 
-def retire_highlighted(db: Session, proj: Project, base: Path = None, *, dry: bool = False,
-                       budget_s: float = 20) -> dict:
-    """Every quote whose current poster sets a key word apart and is still waiting (approve page or upload queue):
-    both colours out ('rerun', not current) and a bulk re-render request. `dry`: count only (Diagnostics).
-    Returns {queued, kept_on_shop, again}: `again` = quotes re-rendered this way once and STILL highlighted (an
-    engine fault: never queued twice, so it cannot loop; Diagnostics names them)."""
+def is_highlighted(pid: str, version: int, colour: str, base: Path = None) -> Optional[bool]:
+    """Does this poster set a key word apart? True when its look parts hold `group:highlight` (the rule the
+    2026-12-12 count used: 4,436 of 4,556 rendered). None = nothing to read: the poster stays where it is."""
+    toks = _look_tokens(pid, version, colour, base)
+    return None if toks is None else "group:highlight" in toks
+
+
+def _prints_hue(path: Path, band: tuple, dark_paper: bool) -> bool:
+    """Does this preview hold type or line work in that hue band? Counted at 600 px, where a one-ink poster gives at
+    most 8 such pixels and a credit set in the colour gives hundreds (MEASURED 2026-12-16). On black paper only what is
+    lighter than the paper counts: some black papers lean blue-green themselves (27 false finds in the first dry run)."""
+    from PIL import Image, ImageChops
+    with Image.open(path) as im:
+        im.draft("RGB", (600, 600))
+        im = im.convert("RGB")
+        im.thumbnail((600, 600))
+        h, sat, val = im.convert("HSV").split()
+    lo, hi = (round(x * 255 / 360) for x in band)
+    hit = ImageChops.multiply(h.point([255 if lo <= i <= hi else 0 for i in range(256)]),
+                              sat.point([255 if i >= 33 else 0 for i in range(256)]))
+    hit = ImageChops.multiply(hit, val.point([255 if i >= (70 if dark_paper else 45) else 0 for i in range(256)]))
+    return hit.histogram()[255] >= 20
+
+
+def banned_ink(pid: str, version: int, colour: str, base: Path = None) -> str:
+    """The banned second colour this poster SHOWS ('plum', 'green'), or ''. No preview to look at: the look's word
+    for it counts, so a poster is never kept only because it could not be seen."""
+    base = base or QUOTES_DIR
+    key = (pid, int(version or 1), colour)
+    if key not in _ink_seen:
+        toks = _look_tokens(pid, version, colour, base)
+        if toks is None:
+            return ""
+        ink = next((i for i in BANNED_INKS if f"ink:{i}" in toks), "")
+        if ink:
+            try:
+                path = base / "ready" / f"{pid}.v{key[1]}" / f"preview-{colour}.jpg"
+                ink = ink if _prints_hue(path, BANNED_INKS[ink], colour == "black") else ""
+            except OSError:
+                return ink
+        _ink_seen[key] = ink
+    return _ink_seen[key]
+
+
+def retire_unwanted(db: Session, proj: Project, base: Path = None, *, dry: bool = False,
+                    budget_s: float = 20) -> dict:
+    """Every quote whose current poster sets a key word apart or shows a banned colour, and is still waiting (approve
+    page or upload queue): both colours out ('rerun', not current) and a bulk re-render request. `dry`: count only
+    (Diagnostics). Returns {queued, kept_on_shop, again, highlight, colour}: the last two split `queued` by reason;
+    `again` = (quote, reason) re-rendered for that reason once and STILL so (an engine fault: never queued twice, so
+    it cannot loop; Diagnostics names them)."""
     from . import pipeline as P
     from .models import UploadTracking
     base = base or QUOTES_DIR
-    out = {"queued": 0, "kept_on_shop": 0, "again": []}
+    out = {"queued": 0, "kept_on_shop": 0, "again": [], "highlight": 0, "colour": 0}
     rows = (db.query(ProcessedImage, SavedPoster)
               .join(SavedPoster, SavedPoster.id == ProcessedImage.saved_poster_id)
               .filter(ProcessedImage.project_id == proj.id, ProcessedImage.is_current == 1,
@@ -1055,37 +1115,38 @@ def retire_highlighted(db: Session, proj: Project, base: Path = None, *, dry: bo
     on_shop = {t for (t,) in (db.query(SavedPoster.master_title_id)
                               .join(UploadTracking, UploadTracking.saved_poster_id == SavedPoster.id)
                               .filter(UploadTracking.status.in_(("uploaded", "uploading"))).distinct().all())}
-    done_dir = base / BULK_DONE_DIR
     now, started = datetime.utcnow(), time.monotonic()
     for title_id, pics in by_quote.items():
         colours = {sp.variant: (pi, sp) for pi, sp in pics}
-        if not any(is_highlighted(poster_id_of(sp), pi.attempt, dict(COLOURS)[sp.variant], base)
-                   for pi, sp in colours.values()):
+        seen = [(poster_id_of(sp), pi.attempt, dict(COLOURS)[sp.variant], base) for pi, sp in colours.values()]
+        why = ("highlight" if any(is_highlighted(*x) for x in seen)
+               else "colour" if any(banned_ink(*x) for x in seen) else "")
+        if not why:
             continue
         if title_id in on_shop:
             out["kept_on_shop"] += 1
             continue
-        pid = poster_id_of(next(iter(colours.values()))[1])
+        pid = seen[0][0]
         if not pid:
             continue
+        req, done_dir, by = base / RETIRE[why][0], base / RETIRE[why][1], RETIRE[why][2]
         if done_dir.exists() and any(done_dir.glob(f"{pid}.*")):
-            out["again"].append(pid)
+            out["again"].append((pid, why))
             continue
-        out["queued"] += 1
-        if dry:
-            continue
-        if time.monotonic() - started > budget_s:     # the first tick has ~2,000: the rest next tick
-            out["queued"] -= 1
+        if not dry and time.monotonic() - started > budget_s:     # a first tick can have ~2,000: the rest next tick
             out["later"] = out.get("later", 0) + 1
             continue
-        req = base / BULK_DIR
+        out["queued"] += 1
+        out[why] += 1
+        if dry:
+            continue
         req.mkdir(parents=True, exist_ok=True)
         tmp = req / f".{pid}.newlook.tmp"
         tmp.write_text(pid, encoding="utf-8")
         os.replace(tmp, req / f"{pid}.newlook")
         for pi, _sp in colours.values():
             pi.review_status, pi.is_current = "rerun", 0
-            pi.reviewed_at, pi.reviewed_by = now, "no highlights (2026-12-12)"
+            pi.reviewed_at, pi.reviewed_by = now, by
         title = db.query(MasterTitle).filter_by(id=title_id).first()
         if title is not None:
             P.recompute_title_status(db, title)

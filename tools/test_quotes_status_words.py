@@ -151,6 +151,10 @@ if shutil.which("node"):
     line = approve_line({"state": "re-rendering", "why": "plain", "done": 2173, "total": 9752})
     ok("2,173 of 9,752 quotes rendered so far" in line, f"approve page: rendered says 'of the list' ({line[:120]})")
     ok("re-rendering, no highlight" in line, "approve page: says which re-render (plain)")
+    ok("re-rendering, no plum or green" in approve_line({"state": "re-rendering", "why": "colour"}),
+       "approve page: says which re-render (colour)")
+    for f_ in ("pulse.js", "admin_quotes_pipeline.js"):
+        ok("plum or green" in (ROOT / "app/static/js" / f_).read_text(encoding="utf-8"), f"{f_} names it too")
     ok("re-rendering one you sent back" in approve_line({"state": "re-rendering", "why": "yours"}),
        "approve page: says which re-render (yours)")
     ok("waiting for the engine" in approve_line({"state": "waiting-for-engine"}),

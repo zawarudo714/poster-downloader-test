@@ -2948,28 +2948,32 @@ def check_quote_colours_spaced(db: Session, scope: Scope) -> CheckResult:
 
 def check_quotes_no_highlight(db: Session, scope: Scope) -> CheckResult:
     """
-    INVARIANT (owner, 2026-12-12): no quote poster that sets a key word apart
-    waits for approval or upload. quotes.retire_highlighted takes each off and
-    queues a re-render every importer tick (60 s); this counts what it would
-    still do, and names quotes re-rendered that way that came back highlighted.
+    INVARIANT (owner, 2026-12-12 and 2026-12-16): no quote poster that sets a
+    key word apart, or shows plum or green, waits for approval or upload.
+    quotes.retire_unwanted takes each off and queues a re-render every
+    importer tick (60 s); this counts what it would still do, and names
+    quotes re-rendered for that reason that came back the same.
     """
     from . import quotes as Q
     proj = Q.project(db)
     if proj is None or (scope.project_id and scope.project_id != proj.id):
         return _result("quotes_no_highlight", "No quote project", "", "warn", [], 0)
-    r = Q.retire_highlighted(db, proj, dry=True)
-    rows = [Finding(pid, "re-rendered without highlights, but the new poster still sets a key word apart",
-                    "/admin/review", project=scope.label(proj.id)) for pid in r["again"][:MAX_ROWS]]
+    r = Q.retire_unwanted(db, proj, dry=True)
+    said = {"highlight": "re-rendered without highlights, but the new poster still sets a key word apart",
+            "colour": "re-rendered without plum and green, but the new poster still shows one of them"}
+    rows = [Finding(pid, said[why], "/admin/review", project=scope.label(proj.id)) for pid, why in r["again"][:MAX_ROWS]]
     total = r["queued"] + len(r["again"])
     if r["queued"]:
-        rows.insert(0, Finding(f"{r['queued']} quote(s)", "set a key word apart and still wait; the importer takes "
-                               "them off within a minute", "/admin/review", project=scope.label(proj.id)))
+        rows.insert(0, Finding(f"{r['queued']} quote(s)", "set a key word apart or show plum or green, and still wait; "
+                               "the importer takes them off within a minute", "/admin/review",
+                               project=scope.label(proj.id)))
     return _result(
         "quotes_no_highlight",
-        f"{total} quote(s) with a highlighted key word still waiting" if total
-        else "No waiting quote poster sets a key word apart",
-        "From 2026-12-12 no key word is set apart. If this stays red for more than a few minutes the importer "
-        "is not running; a quote re-rendered and still highlighted is an engine fault to report.",
+        f"{total} waiting quote(s) with a highlighted key word, plum or green" if total
+        else "No waiting quote poster has a highlighted key word, plum or green",
+        "From 2026-12-12 no key word is set apart, and from 2026-12-16 plum and green are not used. If this stays "
+        "red for more than a few minutes the importer is not running; a quote re-rendered and still so is an engine "
+        "fault to report.",
         "warn", rows, total,
     )
 

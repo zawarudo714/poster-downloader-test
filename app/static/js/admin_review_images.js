@@ -1966,7 +1966,8 @@
     // (admin_quotes_pipeline.js), and which kind of re-render it is (v338).
     const STATE = {
       'rendering': 'rendering new quotes',
-      're-rendering': r.why === 'plain' ? 're-rendering, no highlight' : 're-rendering one you sent back',
+      're-rendering': r.why === 'plain' ? 're-rendering, no highlight'
+        : r.why === 'colour' ? 're-rendering, no plum or green' : 're-rendering one you sent back',
       'idle': 'finished everything it was given',
       'paused': 'paused',
       'error': 'stopped with an error',

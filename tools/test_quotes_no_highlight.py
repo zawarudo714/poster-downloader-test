@@ -218,6 +218,25 @@ def reddish(n, black, **kw):
 rbulk = QD / "requests" / "bulk-red"
 INKS["edges"] = {"white": "#c08a80", "black": "#c0563f"}     # deep red type on white softens to this at its edges
 edges = reddish(35, "edges")
+
+
+def drawn_by(pid, script):
+    """Record the script face in the raw look, as every engine does: it tells the engines apart."""
+    meta = QD / "ready" / f"{pid}.v1" / "meta.json"
+    m = json.loads(meta.read_text(encoding="utf-8"))
+    for r_ in m["manifest"].values():
+        r_["look"] = json.dumps({"script": script})
+    meta.write_text(json.dumps(m), encoding="utf-8")
+    return pid
+
+
+newred, oldred = drawn_by(reddish(36, "salmon"), "bailey"), drawn_by(reddish(37, "salmon"), "norican")
+ok(Q.banned_ink(newred, 1, "black", QD) == "" and Q.banned_ink(oldred, 1, "black", QD) == "red",
+   "the light red is looked for on the old engines' posters only (the new one's big rust type has soft edges)")
+for pid in (newred, oldred):
+    for p_ in pics(pid):
+        p_.is_current = 0
+db.commit()
 pale, rust = reddish(30, "salmon"), reddish(31, "red")
 paleshop = reddish(32, "salmon", status="approved", upload="uploaded")
 palequeue = reddish(33, "salmon", status="approved", upload="pending")

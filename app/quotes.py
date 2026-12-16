@@ -1095,6 +1095,18 @@ def _prints_hue(path: Path, band: tuple, dark_paper: bool, pale: bool = False) -
     return hit.histogram()[255] >= 20
 
 
+def _new_engine(pid: str, version: int, base: Path) -> bool:
+    """Was this version drawn by the engine of 2026-12-16 or later? Every look records a script face, and the engines
+    before it had only OLD_SCRIPTS. Asked for the pale red: the new engine sets big type in rust, whose soft edges in a
+    preview counted as salmon on 3 of 15 (MEASURED 2026-12-16), and it refuses the salmon itself (qa:palered)."""
+    try:
+        meta = json.loads((base / "ready" / f"{pid}.v{version}" / "meta.json").read_text(encoding="utf-8"))
+        faces = {json.loads(r["look"]).get("script") for r in meta["manifest"].values()}
+    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+        return False
+    return bool(faces - {None, ""}) and not faces & set(OLD_SCRIPTS)
+
+
 def banned_ink(pid: str, version: int, colour: str, base: Path = None) -> str:
     """The banned second colour this poster SHOWS ('plum', 'green', 'red' = the pale red, black posters only), or ''. No preview to look at: the look's word
     for it counts, so a poster is never kept only because it could not be seen."""
@@ -1105,8 +1117,8 @@ def banned_ink(pid: str, version: int, colour: str, base: Path = None) -> str:
         if toks is None:
             return ""
         ink = next((i for i in BANNED_INKS if f"ink:{i}" in toks), "")
-        if ink == "red" and colour != "black":       # red on white paper is the deep one: kept
-            ink = ""
+        if ink == "red" and (colour != "black" or _new_engine(pid, key[1], base)):
+            ink = ""        # red on white paper is the deep one: kept; the new engine draws rust or cream, never salmon
         if ink:
             try:
                 path = base / "ready" / f"{pid}.v{key[1]}" / f"preview-{colour}.jpg"

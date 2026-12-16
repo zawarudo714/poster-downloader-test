@@ -69,11 +69,16 @@ MIN_FREE = 15e9                # bytes free on the server disk below which rende
 ONCE = os.environ.get("QUOTES_ONCE") == "1"      # tests: stop at the first idle turn
 BULK, BULK_DONE = REQ / "bulk", REQ / "bulk-done"
 # The site's own re-renders, one folder per reason (app/quotes.RETIRE): what `why` says -> (requests, done).
-BULKS = {"plain": (BULK, BULK_DONE), "colour": (REQ / "bulk-colour", REQ / "bulk-colour-done")}
+BULKS = {"plain": (BULK, BULK_DONE), "colour": (REQ / "bulk-colour", REQ / "bulk-colour-done"),
+         "red": (REQ / "bulk-red", REQ / "bulk-red-done")}
 # Avoided on EVERY quote, on top of its own list (owner 2026-12-12, quote_engine/DECISIONS.md): no key word or phrase
 # is ever set apart. The owner re-rendered mostly because the labeller's key word "doesn't sound right".
 # Plum and green (owner 2026-12-16: "i dont like the pink color ... remove it, together with the green color").
-ALWAYS_AVOID = ("group:highlight", "ink:plum", "ink:green")
+# UNTIL THE NEXT ENGINE (owner 2026-12-16, quote_engine/signature-fonts/PROMPT.md), then take these two out:
+#   ink:red       he wants the pale red gone; this engine can only avoid red as a whole
+#   group:script  its only scripts are Yesteryear and Norican, which he wants "fully gone"; the new signature fonts
+#                 come with that engine. Until then every name is a plain credit
+ALWAYS_AVOID = ("group:highlight", "ink:plum", "ink:green", "ink:red", "group:script")
 
 
 def now():
@@ -458,7 +463,7 @@ def do_requests(state):
     dest.mkdir(parents=True, exist_ok=True)
     if home:
         # yours = the owner sent it back; plain = the site's bulk re-render without a highlighted key word
-        # (2026-12-12); colour = the one without plum or green (2026-12-16)
+        # (2026-12-12); colour = the one without plum or green, red = without the light red (2026-12-16)
         status("re-rendering", current=pid, why=reason)
         rows, hdr = batch_rows(home)
         before = latest_version(pid)

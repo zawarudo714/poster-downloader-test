@@ -203,10 +203,45 @@ back = coloured(28, "green")
 got = Q.retire_unwanted(db, proj, QD)
 ok(got["queued"] == 0 and (back, "colour") in got["again"], f"came back green: named, never queued twice ({got})")
 
+# ── the light red (owner 2026-12-16): salmon small text on black only; rust on black and deep red on white stay ──
+INKS["salmon"] = {"white": "#6e2219", "black": "#d49885"}
+
+
+def reddish(n, black, **kw):
+    """A quote given ink:red whose black poster prints it in `black` (a key of INKS)."""
+    pid = coloured(n, black, **kw)
+    meta = QD / "ready" / f"{pid}.v1" / "meta.json"
+    meta.write_text(meta.read_text(encoding="utf-8").replace(f"ink:{black}", "ink:red"), encoding="utf-8")
+    return pid
+
+
+rbulk = QD / "requests" / "bulk-red"
+INKS["edges"] = {"white": "#c08a80", "black": "#c0563f"}     # deep red type on white softens to this at its edges
+edges = reddish(35, "edges")
+pale, rust = reddish(30, "salmon"), reddish(31, "red")
+paleshop = reddish(32, "salmon", status="approved", upload="uploaded")
+palequeue = reddish(33, "salmon", status="approved", upload="pending")
+ok(Q.banned_ink(pale, 1, "black", QD) == "red" and Q.banned_ink(pale, 1, "white", QD) == "",
+   "the light red is seen on the black poster; the deep red on white is fine")
+ok(not any(Q.banned_ink(x, 1, c_, QD) for x in (rust, edges) for c_ in NEUTRAL),
+   "rust on black, and the soft edges of deep red on white, are not the light red")
+got = Q.retire_unwanted(db, proj, QD)
+ok(got["queued"] == got["red"] == 2 and got["colour"] == 0, f"the two waiting light red ones are taken off ({got})")
+for pid in (pale, palequeue):
+    ok((rbulk / f"{pid}.newlook").exists() and all(p.review_status == "rerun" and not p.is_current for p in pics(pid)),
+       f"{pid}: both colours off, a request in bulk-red")
+for pid in (rust, edges, paleshop):
+    ok(all(p.is_current for p in pics(pid)) and not (rbulk / f"{pid}.newlook").exists(), f"{pid}: left where it is")
+(QD / "requests" / "bulk-red-done").mkdir(parents=True, exist_ok=True)
+pback = reddish(34, "salmon")
+(QD / "requests" / "bulk-red-done" / f"{pback}.20261216-000000.newlook").write_text(pback, encoding="utf-8")
+got = Q.retire_unwanted(db, proj, QD)
+ok(got["queued"] == 0 and (pback, "red") in got["again"], f"came back light red: named, never queued twice ({got})")
+
 # ── the renderer ─────────────────────────────────────────────────────────
 rows, hdr = R.with_avoid(["x"], {"x": {"id": "x", "quote": "q"}}, ["id", "quote"])
-ok(rows[0]["avoid"] == "group:highlight; ink:plum; ink:green" and "avoid" in hdr,
-   "every engine CSV avoids group:highlight, plum and green")
+ok(rows[0]["avoid"] == "group:highlight; ink:plum; ink:green; ink:red; group:script" and "avoid" in hdr,
+   "every engine CSV avoids group:highlight, plum, green, red and the two old scripts")
 ok({t[4:] for t in R.ALWAYS_AVOID if t.startswith("ink:")} == set(Q.BANNED_INKS),
    "the renderer avoids exactly the colours the site takes off")
 ok({(QD / a_, QD / b_) for a_, b_, _ in Q.RETIRE.values()} == set(R.BULKS.values()),

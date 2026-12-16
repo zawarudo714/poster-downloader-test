@@ -40,6 +40,7 @@
     // Which re-render (v337): the owner's own, or the site's re-render without a highlighted key word.
     if (r.state === 're-rendering' && r.why === 'plain') state = 're-rendering a quote without its highlighted key word';
     if (r.state === 're-rendering' && r.why === 'colour') state = 're-rendering a quote without its plum or green';
+    if (r.state === 're-rendering' && r.why === 'red') state = 're-rendering a quote without its light red';
     var progress = s.total ? (n(s.rendered) + ' of ' + n(s.total) + ' rendered') : (n(s.rendered) + ' rendered');
     var html = '';
     if (d.storage_problem) {

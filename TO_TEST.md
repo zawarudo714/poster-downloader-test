@@ -1603,6 +1603,10 @@ RETRY on it once.
   re-rendering and come back in another colour, most popular first, before any new quote.
 - Teal (a blue-green) is still used.
 
+**137. No light red, no George font on new quotes (v340)**
+- Approve page: no black quote poster has pale red (salmon) text, and no poster has the old script font.
+- Quotes rendered from now on have plain author names and no red until the new engine is in.
+
 ## NOT ON THIS LIST, ON PURPOSE
 
 **Re-importing the catalogue.** No longer needed at all — corrected

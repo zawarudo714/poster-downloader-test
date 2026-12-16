@@ -1014,12 +1014,18 @@ def request_rerender(db: Session, processed: ProcessedImage, *, by: str,
 # MEASURED 2026-12-16, 4 in 10 posters given one of them print nothing in it.
 BULK_DIR, BULK_DONE_DIR = Path("requests") / "bulk", Path("requests") / "bulk-done"
 COLOUR_DIR, COLOUR_DONE_DIR = Path("requests") / "bulk-colour", Path("requests") / "bulk-colour-done"
+# NO PALE RED (owner, 2026-12-16, of a salmon credit on black: "Remove the light red color from the pool as well").
+# The engine's red is three tones: a deep red on white, rust on black, and rust lightened to salmon for small text on
+# black. Only the salmon is taken off here. The engine can only avoid red as a whole, so the renderer does that until
+# an engine without the salmon is in (quote_engine/signature-fonts/PROMPT.md).
+RED_DIR, RED_DONE_DIR = Path("requests") / "bulk-red", Path("requests") / "bulk-red-done"
 # Engine ink name -> its hue band in degrees (white and black posters, the lightened small text too). The renderer's
 # half is quotes_runner.ALWAYS_AVOID; tools/test_quotes_no_highlight.py holds the two together.
-BANNED_INKS = {"plum": (280, 350), "green": (75, 170)}
+BANNED_INKS = {"plum": (280, 350), "green": (75, 170), "red": (4, 26)}
 # reason -> (request folder, done folder, what reviewed_by says)
 RETIRE = {"highlight": (BULK_DIR, BULK_DONE_DIR, "no highlights (2026-12-12)"),
-          "colour": (COLOUR_DIR, COLOUR_DONE_DIR, "no plum or green (2026-12-16)")}
+          "colour": (COLOUR_DIR, COLOUR_DONE_DIR, "no plum or green (2026-12-16)"),
+          "red": (RED_DIR, RED_DONE_DIR, "no light red (2026-12-16)")}
 _look_seen: dict = {}                            # (poster id, version, colour) -> its look tokens, read once
 _ink_seen: dict = {}                             # the same key -> the banned ink it shows, or ""
 
@@ -1056,10 +1062,12 @@ def is_highlighted(pid: str, version: int, colour: str, base: Path = None) -> Op
     return None if toks is None else "group:highlight" in toks
 
 
-def _prints_hue(path: Path, band: tuple, dark_paper: bool) -> bool:
+def _prints_hue(path: Path, band: tuple, dark_paper: bool, pale: bool = False) -> bool:
     """Does this preview hold type or line work in that hue band? Counted at 600 px, where a one-ink poster gives at
     most 8 such pixels and a credit set in the colour gives hundreds (MEASURED 2026-12-16). On black paper only what is
-    lighter than the paper counts: some black papers lean blue-green themselves (27 false finds in the first dry run)."""
+    lighter than the paper counts: some black papers lean blue-green themselves (27 false finds in the first dry run).
+    `pale`: only light, washed tones of the hue (salmon, not rust). MEASURED 2026-12-16 on 436 red designs: 218 print
+    it (48 pixels or more), 218 do not (8 or fewer), and none of 600 posters in other inks."""
     from PIL import Image, ImageChops
     with Image.open(path) as im:
         im.draft("RGB", (600, 600))
@@ -1068,13 +1076,14 @@ def _prints_hue(path: Path, band: tuple, dark_paper: bool) -> bool:
         h, sat, val = im.convert("HSV").split()
     lo, hi = (round(x * 255 / 360) for x in band)
     hit = ImageChops.multiply(h.point([255 if lo <= i <= hi else 0 for i in range(256)]),
-                              sat.point([255 if i >= 33 else 0 for i in range(256)]))
-    hit = ImageChops.multiply(hit, val.point([255 if i >= (70 if dark_paper else 45) else 0 for i in range(256)]))
+                              sat.point([255 if (60 <= i <= 125 if pale else i >= 33) else 0 for i in range(256)]))
+    hit = ImageChops.multiply(hit, val.point([255 if i >= (170 if pale else 70 if dark_paper else 45) else 0
+                                             for i in range(256)]))
     return hit.histogram()[255] >= 20
 
 
 def banned_ink(pid: str, version: int, colour: str, base: Path = None) -> str:
-    """The banned second colour this poster SHOWS ('plum', 'green'), or ''. No preview to look at: the look's word
+    """The banned second colour this poster SHOWS ('plum', 'green', 'red' = the pale red, black posters only), or ''. No preview to look at: the look's word
     for it counts, so a poster is never kept only because it could not be seen."""
     base = base or QUOTES_DIR
     key = (pid, int(version or 1), colour)
@@ -1083,10 +1092,12 @@ def banned_ink(pid: str, version: int, colour: str, base: Path = None) -> str:
         if toks is None:
             return ""
         ink = next((i for i in BANNED_INKS if f"ink:{i}" in toks), "")
+        if ink == "red" and colour != "black":       # red on white paper is the deep one: kept
+            ink = ""
         if ink:
             try:
                 path = base / "ready" / f"{pid}.v{key[1]}" / f"preview-{colour}.jpg"
-                ink = ink if _prints_hue(path, BANNED_INKS[ink], colour == "black") else ""
+                ink = ink if _prints_hue(path, BANNED_INKS[ink], colour == "black", ink == "red") else ""
             except OSError:
                 return ink
         _ink_seen[key] = ink
@@ -1097,13 +1108,13 @@ def retire_unwanted(db: Session, proj: Project, base: Path = None, *, dry: bool 
                     budget_s: float = 20) -> dict:
     """Every quote whose current poster sets a key word apart or shows a banned colour, and is still waiting (approve
     page or upload queue): both colours out ('rerun', not current) and a bulk re-render request. `dry`: count only
-    (Diagnostics). Returns {queued, kept_on_shop, again, highlight, colour}: the last two split `queued` by reason;
+    (Diagnostics). Returns {queued, kept_on_shop, again, highlight, colour, red}: the last three split `queued` by reason;
     `again` = (quote, reason) re-rendered for that reason once and STILL so (an engine fault: never queued twice, so
     it cannot loop; Diagnostics names them)."""
     from . import pipeline as P
     from .models import UploadTracking
     base = base or QUOTES_DIR
-    out = {"queued": 0, "kept_on_shop": 0, "again": [], "highlight": 0, "colour": 0}
+    out = {"queued": 0, "kept_on_shop": 0, "again": [], "highlight": 0, "colour": 0, "red": 0}
     rows = (db.query(ProcessedImage, SavedPoster)
               .join(SavedPoster, SavedPoster.id == ProcessedImage.saved_poster_id)
               .filter(ProcessedImage.project_id == proj.id, ProcessedImage.is_current == 1,
@@ -1119,8 +1130,9 @@ def retire_unwanted(db: Session, proj: Project, base: Path = None, *, dry: bool 
     for title_id, pics in by_quote.items():
         colours = {sp.variant: (pi, sp) for pi, sp in pics}
         seen = [(poster_id_of(sp), pi.attempt, dict(COLOURS)[sp.variant], base) for pi, sp in colours.values()]
+        inks = {banned_ink(*x) for x in seen} - {""}
         why = ("highlight" if any(is_highlighted(*x) for x in seen)
-               else "colour" if any(banned_ink(*x) for x in seen) else "")
+               else "colour" if inks - {"red"} else "red" if inks else "")
         if not why:
             continue
         if title_id in on_shop:

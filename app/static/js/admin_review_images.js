@@ -1967,7 +1967,8 @@
     const STATE = {
       'rendering': 'rendering new quotes',
       're-rendering': r.why === 'plain' ? 're-rendering, no highlight'
-        : r.why === 'colour' ? 're-rendering, no plum or green' : 're-rendering one you sent back',
+        : r.why === 'colour' ? 're-rendering, no plum or green'
+        : r.why === 'red' ? 're-rendering, no light red' : 're-rendering one you sent back',
       'idle': 'finished everything it was given',
       'paused': 'paused',
       'error': 'stopped with an error',

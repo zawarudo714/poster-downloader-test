@@ -839,9 +839,17 @@ def _engine_parts(look: dict, base: Path) -> list:
     mod = _engine_avoid.get(key)
     if mod is None:
         import importlib.util
+        import sys
         spec = importlib.util.spec_from_file_location("faa_engine_avoid", path)
         mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        before = list(sys.path)
+        sys.modules.pop("sigfonts", None)        # avoid.py's helper: read again with a new package
+        try:
+            spec.loader.exec_module(mod)
+        finally:
+            # avoid.py puts the engine's folder first on the import path; its render.py, server.py and the rest
+            # must never answer the site's own imports
+            sys.path[:] = before
         _engine_avoid.clear()
         _engine_avoid[key] = mod
     return list(mod.parts(look))
@@ -1016,18 +1024,23 @@ BULK_DIR, BULK_DONE_DIR = Path("requests") / "bulk", Path("requests") / "bulk-do
 COLOUR_DIR, COLOUR_DONE_DIR = Path("requests") / "bulk-colour", Path("requests") / "bulk-colour-done"
 # NO PALE RED (owner, 2026-12-16, of a salmon credit on black: "Remove the light red color from the pool as well").
 # The engine's red is three tones: a deep red on white, rust on black, and rust lightened to salmon for small text on
-# black. Only the salmon is taken off here. The engine can only avoid red as a whole, so the renderer does that until
-# an engine without the salmon is in (quote_engine/signature-fonts/PROMPT.md).
+# black. Only the salmon is taken off here. The engine of 2026-12-16 never draws it (rust on large type, cream on small).
 RED_DIR, RED_DONE_DIR = Path("requests") / "bulk-red", Path("requests") / "bulk-red-done"
+# NO OLD SCRIPT FONT (owner, 2026-12-16, of Yesteryear, the "George Carlin" font, and its look-alike Norican: "fully
+# gone"). The engine of that day has neither; a script there is only the author's signature, in four other faces.
+SIG_DIR, SIG_DONE_DIR = Path("requests") / "bulk-signature", Path("requests") / "bulk-signature-done"
+OLD_SCRIPTS = ("yesteryear", "norican")
 # Engine ink name -> its hue band in degrees (white and black posters, the lightened small text too). The renderer's
 # half is quotes_runner.ALWAYS_AVOID; tools/test_quotes_no_highlight.py holds the two together.
 BANNED_INKS = {"plum": (280, 350), "green": (75, 170), "red": (4, 26)}
 # reason -> (request folder, done folder, what reviewed_by says)
 RETIRE = {"highlight": (BULK_DIR, BULK_DONE_DIR, "no highlights (2026-12-12)"),
           "colour": (COLOUR_DIR, COLOUR_DONE_DIR, "no plum or green (2026-12-16)"),
-          "red": (RED_DIR, RED_DONE_DIR, "no light red (2026-12-16)")}
+          "red": (RED_DIR, RED_DONE_DIR, "no light red (2026-12-16)"),
+          "signature": (SIG_DIR, SIG_DONE_DIR, "signature font (2026-12-16)")}
 _look_seen: dict = {}                            # (poster id, version, colour) -> its look tokens, read once
 _ink_seen: dict = {}                             # the same key -> the banned ink it shows, or ""
+_script_seen: dict = {}                          # (poster id, version) -> does it print an old script font
 
 
 def _look_tokens(pid: str, version: int, colour: str, base: Path = None) -> Optional[list]:
@@ -1104,17 +1117,48 @@ def banned_ink(pid: str, version: int, colour: str, base: Path = None) -> str:
     return _ink_seen[key]
 
 
+def has_old_script(pid: str, version: int, base: Path = None) -> bool:
+    """Does this version print one of the two old script fonts? Read from the raw look (the same for both colours).
+    Every look records a script face; it is printed only in a signature, in the two script text styles, in the sign
+    layout's small words, and in a book page's date line, which is there only when the quote has a speaker or a date
+    (MEASURED 2026-12-16: 97 waiting book pages recorded one, six looked at printed none).
+    Nothing to read = False: the poster stays where it is."""
+    base = base or QUOTES_DIR
+    key = (pid, int(version or 1))
+    if key not in _script_seen:
+        try:
+            meta = json.loads((base / "ready" / f"{pid}.v{key[1]}" / "meta.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        hit, said = False, meta.get("row") or {}
+        for row in (meta.get("manifest") or {}).values():
+            try:
+                lk = json.loads(row["look"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            st, nl = lk.get("st") or {}, lk.get("nl") or {}
+            hit = hit or (nl.get("small") in OLD_SCRIPTS
+                          or lk.get("script") in OLD_SCRIPTS
+                          and (lk.get("cred") == "sig" or lk.get("layout") == "signature"
+                               or lk.get("treatment") in ("scriptcaps", "scriptword"))
+                          or lk.get("layout") == "stack" and st.get("dstyle") == "script"
+                          and st.get("dscript") in OLD_SCRIPTS and "D" in str(st.get("rec"))
+                          and bool(said.get("speaker") or said.get("date")))
+        _script_seen[key] = hit
+    return _script_seen[key]
+
+
 def retire_unwanted(db: Session, proj: Project, base: Path = None, *, dry: bool = False,
                     budget_s: float = 20) -> dict:
-    """Every quote whose current poster sets a key word apart or shows a banned colour, and is still waiting (approve
+    """Every quote whose current poster sets a key word apart, shows a banned colour or an old script font, and is still waiting (approve
     page or upload queue): both colours out ('rerun', not current) and a bulk re-render request. `dry`: count only
-    (Diagnostics). Returns {queued, kept_on_shop, again, highlight, colour, red}: the last three split `queued` by reason;
+    (Diagnostics). Returns {queued, kept_on_shop, again, highlight, colour, red, signature}: the last four split `queued` by reason;
     `again` = (quote, reason) re-rendered for that reason once and STILL so (an engine fault: never queued twice, so
     it cannot loop; Diagnostics names them)."""
     from . import pipeline as P
     from .models import UploadTracking
     base = base or QUOTES_DIR
-    out = {"queued": 0, "kept_on_shop": 0, "again": [], "highlight": 0, "colour": 0, "red": 0}
+    out = {"queued": 0, "kept_on_shop": 0, "again": [], "highlight": 0, "colour": 0, "red": 0, "signature": 0}
     rows = (db.query(ProcessedImage, SavedPoster)
               .join(SavedPoster, SavedPoster.id == ProcessedImage.saved_poster_id)
               .filter(ProcessedImage.project_id == proj.id, ProcessedImage.is_current == 1,
@@ -1132,7 +1176,8 @@ def retire_unwanted(db: Session, proj: Project, base: Path = None, *, dry: bool 
         seen = [(poster_id_of(sp), pi.attempt, dict(COLOURS)[sp.variant], base) for pi, sp in colours.values()]
         inks = {banned_ink(*x) for x in seen} - {""}
         why = ("highlight" if any(is_highlighted(*x) for x in seen)
-               else "colour" if inks - {"red"} else "red" if inks else "")
+               else "colour" if inks - {"red"} else "red" if inks
+               else "signature" if any(has_old_script(p_, v_, b_) for p_, v_, _c, b_ in seen) else "")
         if not why:
             continue
         if title_id in on_shop:

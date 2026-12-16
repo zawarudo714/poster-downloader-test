@@ -5,6 +5,9 @@ A replaced decision stays here, marked SUPERSEDED, never deleted.
 Older decisions are tagged `DECIDED <date>` where they apply (in the docs and
 in `AUDIT.md`); search for `DECIDED` to find them.
 
+- 2026-12-16 · Quote posters: new engine in (v341). Author signatures in four new faces, the two old script fonts gone
+  everywhere, red back as rust on large type only. The parked quotes are re-rendered. SUPERSEDES the stop-gap in the
+  next entry · the owner saw real posters and said ship it · `quote_engine/DECISIONS.md`.
 - 2026-12-16 · Quote posters: no light red (salmon small text on black) and no script type until the next engine brings the
   new signature fonts (v340). Waiting posters showing the light red are re-rendered; the shop's stay. Detail:
   `quote_engine/DECISIONS.md`.

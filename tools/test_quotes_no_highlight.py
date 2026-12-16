@@ -238,12 +238,55 @@ pback = reddish(34, "salmon")
 got = Q.retire_unwanted(db, proj, QD)
 ok(got["queued"] == 0 and (pback, "red") in got["again"], f"came back light red: named, never queued twice ({got})")
 
+# ── the two old script fonts (owner 2026-12-16: "fully gone") ──
+sbulk = QD / "requests" / "bulk-signature"
+
+
+def scripted(n, look, row=None, **kw):
+    """A plain quote whose raw look is `look`; `row` = its batch row (speaker, date)."""
+    pid = quote(n, PLAIN, **kw)
+    (QD / "ready" / f"{pid}.v1" / "meta.json").write_text(json.dumps({"row": row or {}, "manifest": {
+        c_: {"colourway": c_, "look_parts": json.dumps(PLAIN), "look": json.dumps(look)} for c_ in NEUTRAL}}), encoding="utf-8")
+    return pid
+
+
+OLD = "yesteryear"
+DATE = {"dstyle": "script", "dscript": "norican", "rec": "D|HBQ"}
+gone = [scripted(40, {"script": OLD, "cred": "sig", "layout": "center"}),
+        scripted(41, {"script": "norican", "cred": "author", "layout": "signature"}),
+        scripted(42, {"script": OLD, "treatment": "scriptword"}, status="approved", upload="pending"),
+        scripted(43, {"layout": "stack", "st": DATE}, {"speaker": "Jane Eyre"}),
+        scripted(44, {"layout": "stack", "st": DATE}, {"date": "1847"}),
+        scripted(45, {"script": "thankfully", "layout": "sign", "nl": {"small": "norican"}})]
+stays = [scripted(46, {"script": OLD, "cred": "author", "layout": "center", "treatment": "italic", "st": None}),
+         scripted(47, {"script": "thankfully", "cred": "sig", "layout": "center"}),
+         scripted(50, {"script": OLD, "layout": "stack", "st": DATE}),                            # nothing to say there
+         scripted(51, {"layout": "stack", "st": dict(DATE, dstyle="italic")}, {"date": "1847"}),
+         scripted(52, {"layout": "stack", "st": dict(DATE, rec="HBQ")}, {"date": "1847"}),
+         scripted(53, {"layout": "center", "st": DATE}, {"date": "1847"}),
+         scripted(54, {"layout": "stack", "st": dict(DATE, dscript="x")}, {"date": "1847"}),
+         scripted(48, {"script": OLD, "cred": "sig"}, status="approved", upload="uploaded")]
+got = Q.retire_unwanted(db, proj, QD)
+ok(got["queued"] == got["signature"] == 6, f"every place an old script prints is found ({got})")
+for pid in gone:
+    ok((sbulk / f"{pid}.newlook").exists() and all(p.review_status == "rerun" and not p.is_current for p in pics(pid)),
+       f"{pid}: old script: both colours off, a request in bulk-signature")
+for pid in stays:
+    ok(all(p.is_current for p in pics(pid)) and not (sbulk / f"{pid}.newlook").exists(),
+       f"{pid}: stays (face recorded but not printed / a new signature / on the shop)")
+(QD / "requests" / "bulk-signature-done").mkdir(parents=True, exist_ok=True)
+sback = scripted(49, {"script": OLD, "cred": "sig"})
+(QD / "requests" / "bulk-signature-done" / f"{sback}.20261216-000000.newlook").write_text(sback, encoding="utf-8")
+got = Q.retire_unwanted(db, proj, QD)
+ok(got["queued"] == 0 and (sback, "signature") in got["again"], f"old poster came back: named, never queued twice ({got})")
+
 # ── the renderer ─────────────────────────────────────────────────────────
 rows, hdr = R.with_avoid(["x"], {"x": {"id": "x", "quote": "q"}}, ["id", "quote"])
-ok(rows[0]["avoid"] == "group:highlight; ink:plum; ink:green; ink:red; group:script" and "avoid" in hdr,
-   "every engine CSV avoids group:highlight, plum, green, red and the two old scripts")
-ok({t[4:] for t in R.ALWAYS_AVOID if t.startswith("ink:")} == set(Q.BANNED_INKS),
-   "the renderer avoids exactly the colours the site takes off")
+ok(rows[0]["avoid"] == "group:highlight; ink:plum; ink:green" and "avoid" in hdr,
+   "every engine CSV avoids group:highlight, plum and green")
+ok({t[4:] for t in R.ALWAYS_AVOID if t.startswith("ink:")} == set(Q.BANNED_INKS) - {"red"},
+   "the renderer avoids the colours the site takes off (red: the engine itself never draws the light one)")
+ok(not any(t.startswith(("group:script", "script:", "cred:")) for t in R.ALWAYS_AVOID), "signatures are allowed")
 ok({(QD / a_, QD / b_) for a_, b_, _ in Q.RETIRE.values()} == set(R.BULKS.values()),
    "the renderer reads every folder the site writes")
 R.batches = lambda: [Path("part-01"), Path("part-02")]

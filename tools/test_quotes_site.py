@@ -269,7 +269,9 @@ pid2 = TITLES[2][0]
 _eng = ROOT.parent / "quote_engine" / "FAA-engine" / "engine" / "avoid.py"
 ok(_eng.is_file(), "the engine package with avoid.py is beside the repo (the fallback below uses it)")
 (QD / "engine" / "engine").mkdir(parents=True, exist_ok=True)
-shutil.copyfile(_eng, QD / "engine" / "engine" / "avoid.py")
+for _f in ("avoid.py", "sigfonts.py"):
+    shutil.copyfile(_eng.with_name(_f), QD / "engine" / "engine" / _f)
+_path_before = list(sys.path)
 _meta_p = QD / "ready" / f"{pid2}.v2" / "meta.json"
 _meta = json.loads(_meta_p.read_text(encoding="utf-8"))
 _meta["manifest"] = {   # white: recorded by the new engine; black: an older poster, raw look only
@@ -281,6 +283,7 @@ _meta["manifest"] = {   # white: recorded by the new engine; black: an older pos
 _meta_p.write_text(json.dumps(_meta), encoding="utf-8")
 v2_ids = [p.id for p in cur]
 look = Q.look_parts(db, v2_ids, base=QD)
+ok(Q._engine_avoid and sys.path == _path_before, "reading the engine's parts leaves the site's import path as it was")
 toks = [x["token"] for x in look["parts"]]
 ok(toks[:2] == ["treatment:hero", "group:highlight"], f"the poster's recorded parts come first ({toks})")
 ok({"layout:center", "treatment:roman", "body:caslon"} <= set(toks) and "tint:key" not in toks,

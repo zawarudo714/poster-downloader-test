@@ -1605,7 +1605,14 @@ RETRY on it once.
 
 **137. No light red, no George font on new quotes (v340)**
 - Approve page: no black quote poster has pale red (salmon) text, and no poster has the old script font.
-- Quotes rendered from now on have plain author names and no red until the new engine is in.
+- (Replaced by 138: signatures and red are back with the new engine.)
+
+## 138. QUOTE POSTERS: NEW SIGNATURES — v341
+- Approve Artwork: some posters carry the author's name as a bold signature, clear of the text around it. No poster has
+  the old script font, in the quote or the name.
+- Red on black is rust, and only on large type; small type is cream.
+- About 440 parked quotes show as re-rendering ("new signature") and come back, most popular first.
+- RE-RENDER menu: lists the four signature faces; the old script parts, plum and green are gone from it.
 
 ## NOT ON THIS LIST, ON PURPOSE
 

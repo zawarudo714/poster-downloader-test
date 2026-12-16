@@ -8,7 +8,8 @@ The runner's docstring lists every folder and file.
 ## Runbook
 - **New engine package** (it arrives as `FAA-engine.zip`): `docker compose stop render`; replace
   `/opt/poster/data/quotes/engine/engine` and `.../engine/quotes` with the package's; check
-  `python -I engine/lock.py verify` there; `docker compose start render`. Then the runner, once per package (its
+  `python -I engine/lock.py verify` there (a file the package no longer has, such as an old font, makes it fail:
+  replace the folders, never copy over them); `docker compose start render`. Then the runner, once per package (its
   LOCK changes), does what the package's HANDOFF.md asks: rebuilds every description (`describe.py`), turns each
   "re-render" row of `quotes/handoff-changes.csv` for a finished quote into a newlook request, writes the "take
   down" rows to `takedown.csv`, and writes `listing.csv` (titles + descriptions). The site applies both files.

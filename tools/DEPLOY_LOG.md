@@ -15,6 +15,7 @@ cost far more to read, answer a different question, and on a mounted working
 copy `git status` cannot refresh its index — it reports stale answers with
 no warning.
 
+- **2026-12-16 16:00** · `[178.105.34.144]` · `3478731b` · v340 · v340: no light red on black quote posters (waiting ones are re-rendered), and no old script fonts on new quotes until the next engine
 - **2026-12-16 14:50** · `[178.105.34.144]` · `26188567` · v339 · v339: no plum and no green on quote posters; waiting ones that show either are re-rendered, most popular first
 - **2026-12-12 14:27** · `[178.105.34.144]` · `635df70d` · v338 · v338: approve page renderer line in plain words (which re-render, X of 9,752 quotes rendered so far)
 - **2026-12-12 12:02** · `[178.105.34.144]` · `6bf16d35` · v337 · v337: quote posters: the status panels name the quote being re-rendered, say which kind, and count quotes waiting to re-render; two Diagnostics false alarms fixed
@@ -44,4 +45,3 @@ no warning.
 - **2026-12-07 23:56** · `[178.105.34.144]` · `afa36bf6` · v313 · v313: quote posters: render service, quotes project (importer, approve page, W/B upload order, release guard), node quote steps
 - **2026-12-07 19:22** · `[178.105.34.144]` · `fb48c5d8` · v312 · v312: deploy lock: a deploy carries only files its chat claimed (tools/work_claims.py); refuses a version already deployed
 - **2026-12-05 09:50** · `[178.105.34.144]` · `a630b052` · v311 · v311: the node's room question opens the daily upload window too, and answers 0 outside it
-- **2026-12-05 09:43** · `[178.105.34.144]` · `50e5065a` · v310 · v310: endless sign-in (400-day cookie renewed on use), middle-click only toggles zoom, quick notes typed once

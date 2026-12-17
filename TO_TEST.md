@@ -1618,6 +1618,10 @@ RETRY on it once.
 - Approve Artwork: no long quote has its first line in a different font from the rest. A big first letter is still used.
 - 27 quotes show as re-rendering ("first line in the same font") and come back.
 
+## 140. QUOTE POSTERS: NO COLOUR NAMED THAT IS NOT THERE — v344
+- New quote listings on the shop: if the description says "the author's name in plum" (or gold, navy blue ...), the name
+  is in that colour. 37 listings from before keep the old text.
+
 ## NOT ON THIS LIST, ON PURPOSE
 
 **Re-importing the catalogue.** No longer needed at all — corrected

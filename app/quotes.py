@@ -231,6 +231,11 @@ def import_ready(db: Session, *, base: Path = None, budget_s: float = TICK_BUDGE
     except Exception as e:                          # noqa: BLE001 — never blocks importing
         db.rollback()
         log.warning("Unwanted quote posters not taken off (tried again next tick): %s", e)
+    try:
+        out["colour_words"] = fix_colour_words(db, proj, base)
+    except Exception as e:                          # noqa: BLE001 — never blocks importing
+        db.rollback()
+        log.warning("Quote descriptions not checked for colours (tried again next tick): %s", e)
     problem = storage_problem(db, proj)
     if problem:
         out["blocked"] = problem
@@ -1232,6 +1237,80 @@ def retire_unwanted(db: Session, proj: Project, base: Path = None, *, dry: bool 
             P.recompute_title_status(db, title)
         db.commit()                              # per quote: a crash leaves the rest for the next tick
     return out
+
+
+# ── A DESCRIPTION NAMES ONLY A COLOUR THE POSTER PRINTS (owner, 2026-12-17, of "the author's name in plum" on an
+# all-black Pride and Prejudice poster). The engine gives nearly every look a second colour and its description says
+# the credit is set in it, but several layouts (captions, diagonal, tower, ledger ...) print their credit in the text
+# colour. MEASURED that day over 859 such posters: 321 print none of it, and a preview holds either under 5 pixels of
+# the colour or 60 and more, never between.
+_COLOUR_WORDS = {"red": ("oxblood red", "rust red"), "blue": ("navy blue", "steel blue"),
+                 "green": ("bottle green", "sage green"), "ochre": ("ochre brown", "gold"),
+                 "plum": ("plum", "mauve"), "teal": ("deep teal", "sea green")}      # the engine's describe.ACCENT
+_ACCENT_HUE = {"red": (0, 26), "blue": (195, 250), "green": (75, 170), "ochre": (26, 48), "plum": (280, 350),
+               "teal": (160, 200)}
+_NAME_IN = re.compile(r"(?P<before>, with |\bwith )(?:the author's name|the character and author names) in (?P<colour>"
+                      + "|".join(w for ws in _COLOUR_WORDS.values() for w in ws) + r")(?P<after> and |, |\.)")
+_accent_seen: dict = {}                          # (poster id, version, colour, ink) -> does its preview print that ink
+
+
+def _prints_accent(pid: str, version: int, colour: str, ink: str, base: Path) -> bool:
+    """Does the preview show this second colour? No preview to look at = True: the words stay."""
+    from PIL import Image, ImageChops
+    key = (pid, int(version or 1), colour, ink)
+    if key not in _accent_seen:
+        try:
+            with Image.open(base / "ready" / f"{pid}.v{key[1]}" / f"preview-{colour}.jpg") as im:
+                im.draft("RGB", (600, 600))
+                im = im.convert("RGB")
+        except OSError:
+            return True
+        im.thumbnail((600, 600))
+        h, sat, val = im.convert("HSV").split()
+        lo, hi = (round(x * 255 / 360) for x in _ACCENT_HUE[ink])
+        hit = ImageChops.multiply(h.point([255 if lo <= i <= hi else 0 for i in range(256)]),
+                                  sat.point([255 if i >= (90 if ink == "ochre" else 45) else 0 for i in range(256)]))
+        hit = ImageChops.multiply(hit, val.point([255 if i >= (90 if colour == "black" else 45) else 0
+                                                 for i in range(256)]))
+        _accent_seen[key] = hit.histogram()[255] >= 20
+    return _accent_seen[key]
+
+
+def without_name_colour(text: str) -> str:
+    """The description without "the author's name in <colour>"; the rest of its sentence stays."""
+    return _NAME_IN.sub(lambda m: "." if m["after"] == "." else m["before"], text, count=1)
+
+
+def fix_colour_words(db: Session, proj: Project, base: Path = None, *, budget_s: float = 20) -> int:
+    """Every waiting poster whose description names a colour it does not print loses those words (each import tick, so
+    new renders and new engine packages are covered too). A poster on the shop or uploading is left: the shop keeps
+    the text it was sent. Returns how many were changed."""
+    from sqlalchemy import or_
+    from .models import UploadTracking
+    base = base or QUOTES_DIR
+    sent = db.query(UploadTracking.saved_poster_id).filter(UploadTracking.status.in_(("uploaded", "uploading")))
+    rows = (db.query(SavedPoster, ProcessedImage.attempt)
+              .join(ProcessedImage, ProcessedImage.saved_poster_id == SavedPoster.id)
+              .filter(ProcessedImage.project_id == proj.id, ProcessedImage.is_current == 1,
+                      SavedPoster.deleted_at.is_(None), SavedPoster.variant.isnot(None),
+                      or_(SavedPoster.description.like("%author's name in %"),
+                          SavedPoster.description.like("%author names in %")),
+                      ~SavedPoster.id.in_(sent)).all())
+    n, started = 0, time.monotonic()
+    for sp, version in rows:
+        m = _NAME_IN.search(sp.description)
+        if not m:
+            continue
+        ink = next(i for i, ws in _COLOUR_WORDS.items() if m["colour"] in ws)
+        if _prints_accent(poster_id_of(sp), version, dict(COLOURS)[sp.variant], ink, base):
+            continue
+        sp.description = without_name_colour(sp.description)
+        n += 1
+        if time.monotonic() - started > budget_s:
+            break                                # the rest next tick
+    if n:
+        db.commit()
+    return n
 
 
 def rerendering_quotes(db: Session, proj: Project) -> int:

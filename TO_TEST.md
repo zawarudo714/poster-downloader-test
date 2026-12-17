@@ -1614,6 +1614,10 @@ RETRY on it once.
 - About 440 parked quotes show as re-rendering ("new signature") and come back, most popular first.
 - RE-RENDER menu: lists the four signature faces; the old script parts, plum and green are gone from it.
 
+## 139. QUOTE POSTERS: FIRST LINE IN THE SAME FONT — v343
+- Approve Artwork: no long quote has its first line in a different font from the rest. A big first letter is still used.
+- 27 quotes show as re-rendering ("first line in the same font") and come back.
+
 ## NOT ON THIS LIST, ON PURPOSE
 
 **Re-importing the catalogue.** No longer needed at all — corrected

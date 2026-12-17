@@ -42,6 +42,7 @@
     if (r.state === 're-rendering' && r.why === 'colour') state = 're-rendering a quote without its plum or green';
     if (r.state === 're-rendering' && r.why === 'red') state = 're-rendering a quote without its light red';
     if (r.state === 're-rendering' && r.why === 'signature') state = 're-rendering a quote without the old script font';
+    if (r.state === 're-rendering' && r.why === 'firstline') state = 're-rendering a quote with its first line in the same font';
     var progress = s.total ? (n(s.rendered) + ' of ' + n(s.total) + ' rendered') : (n(s.rendered) + ' rendered');
     var html = '';
     if (d.storage_problem) {

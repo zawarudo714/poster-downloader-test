@@ -5,6 +5,9 @@ A replaced decision stays here, marked SUPERSEDED, never deleted.
 Older decisions are tagged `DECIDED <date>` where they apply (in the docs and
 in `AUDIT.md`); search for `DECIDED` to find them.
 
+- 2026-12-17 · Quote posters: no long quote has its first line in another font (v343). The 27 waiting ones are
+  re-rendered; the two quotes on the shop stay · owner: "remove this type where the first line is a different font" ·
+  `quote_engine/DECISIONS.md`.
 - 2026-12-16 · Quote posters: new engine in (v341). Author signatures in four new faces, the two old script fonts gone
   everywhere, red back as rust on large type only. The parked quotes are re-rendered. SUPERSEDES the stop-gap in the
   next entry · the owner saw real posters and said ship it · `quote_engine/DECISIONS.md`.

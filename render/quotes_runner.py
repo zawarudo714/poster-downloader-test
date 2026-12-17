@@ -11,7 +11,7 @@ Folders (host /opt/poster/data/quotes = /data/quotes here = /app/data/quotes in 
   requests/bulk/<id>.newlook  a re-render the site queued itself (2026-12-12: every poster with a highlighted key
                      word not yet on the shop). Taken after the owner's own requests, most popular quote first (the
                      batches' order), and held like new rendering when the disk is short. Done ones: requests/bulk-done/.
-                     bulk-colour/, bulk-red/ and bulk-signature/ are the same for other reasons (BULKS).
+                     bulk-colour/, bulk-red/, bulk-signature/ and bulk-firstline/ are the same for other reasons (BULKS).
   avoid.json         {poster id: {"tokens": [...], "previous": [...]}}: what the owner never wants again on that
                      quote (site writes it, 2026-12-08). Passed to the engine as the quotes CSV's `avoid` column on
                      every render and newlook of that quote: the column is the engine's only memory of it.
@@ -72,13 +72,16 @@ BULK, BULK_DONE = REQ / "bulk", REQ / "bulk-done"
 # The site's own re-renders, one folder per reason (app/quotes.RETIRE): what `why` says -> (requests, done).
 BULKS = {"plain": (BULK, BULK_DONE), "colour": (REQ / "bulk-colour", REQ / "bulk-colour-done"),
          "red": (REQ / "bulk-red", REQ / "bulk-red-done"),
-         "signature": (REQ / "bulk-signature", REQ / "bulk-signature-done")}
+         "signature": (REQ / "bulk-signature", REQ / "bulk-signature-done"),
+         "firstline": (REQ / "bulk-firstline", REQ / "bulk-firstline-done")}
 # Avoided on EVERY quote, on top of its own list (owner 2026-12-12, quote_engine/DECISIONS.md): no key word or phrase
 # is ever set apart. The owner re-rendered mostly because the labeller's key word "doesn't sound right".
 # Plum and green (owner 2026-12-16: "i dont like the pink color ... remove it, together with the green color").
 # The 2026-12-16 engine itself never draws the pale red or the two old scripts (Yesteryear, Norican), so ink:red and
 # group:script (here for a few hours that day) are out: group:script would now forbid every author's signature.
-ALWAYS_AVOID = ("group:highlight", "ink:plum", "ink:green")
+# lx:open (owner 2026-12-17: "remove this type where the first line is a different font"): a long quote's first line
+# in the display face.
+ALWAYS_AVOID = ("group:highlight", "ink:plum", "ink:green", "lx:open")
 
 
 def now():

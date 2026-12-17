@@ -160,6 +160,7 @@
       : state === 're-rendering' && r.why === 'colour' ? 're-rendering, no plum or green'
       : state === 're-rendering' && r.why === 'red' ? 're-rendering, no light red'
       : state === 're-rendering' && r.why === 'signature' ? 're-rendering, new signature'
+      : state === 're-rendering' && r.why === 'firstline' ? 're-rendering, first line in the same font'
       : state === 're-rendering' && r.why === 'yours' ? 're-rendering one you sent back'
       : (R_SAY[state] || state);
     var out = row(tone === 'bad' ? 'pp-alarm' : '',

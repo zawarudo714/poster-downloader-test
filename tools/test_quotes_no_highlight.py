@@ -299,10 +299,30 @@ sback = scripted(49, {"script": OLD, "cred": "sig"})
 got = Q.retire_unwanted(db, proj, QD)
 ok(got["queued"] == 0 and (sback, "signature") in got["again"], f"old poster came back: named, never queued twice ({got})")
 
+# ── the first line in another font (owner 2026-12-17) ──
+OPEN = PLAIN + [{"token": "lx:open", "part": "Long-quote design", "name": "o"}]
+COLS = PLAIN + [{"token": "lx:cols", "part": "Long-quote design", "name": "c"}]
+fbulk = QD / "requests" / "bulk-firstline"
+fgone = [quote(60, OPEN), quote(61, OPEN, "approved", upload="pending")]
+fstays = [quote(62, COLS), quote(63, OPEN, "approved", upload="uploaded")]
+got = Q.retire_unwanted(db, proj, QD)
+ok(got["queued"] == got["firstline"] == 2, f"a first line in another font is found ({got})")
+for pid in fgone:
+    ok((fbulk / f"{pid}.newlook").exists() and all(p.review_status == "rerun" and not p.is_current for p in pics(pid)),
+       f"{pid}: first line: both colours off, a request in bulk-firstline")
+for pid in fstays:
+    ok(all(p.is_current for p in pics(pid)) and not (fbulk / f"{pid}.newlook").exists(),
+       f"{pid}: stays (another long-quote design / on the shop)")
+(QD / "requests" / "bulk-firstline-done").mkdir(parents=True, exist_ok=True)
+fback = quote(64, OPEN)
+(QD / "requests" / "bulk-firstline-done" / f"{fback}.20261217-000000.newlook").write_text(fback, encoding="utf-8")
+got = Q.retire_unwanted(db, proj, QD)
+ok(got["queued"] == 0 and (fback, "firstline") in got["again"], f"came back the same: named, never queued twice ({got})")
+
 # ── the renderer ─────────────────────────────────────────────────────────
 rows, hdr = R.with_avoid(["x"], {"x": {"id": "x", "quote": "q"}}, ["id", "quote"])
-ok(rows[0]["avoid"] == "group:highlight; ink:plum; ink:green" and "avoid" in hdr,
-   "every engine CSV avoids group:highlight, plum and green")
+ok(rows[0]["avoid"] == "group:highlight; ink:plum; ink:green; lx:open" and "avoid" in hdr,
+   "every engine CSV avoids group:highlight, plum, green and the other-font first line")
 ok({t[4:] for t in R.ALWAYS_AVOID if t.startswith("ink:")} == set(Q.BANNED_INKS) - {"red"},
    "the renderer avoids the colours the site takes off (red: the engine itself never draws the light one)")
 ok(not any(t.startswith(("group:script", "script:", "cred:")) for t in R.ALWAYS_AVOID), "signatures are allowed")

@@ -157,8 +157,11 @@ if shutil.which("node"):
        "approve page: says which re-render (light red)")
     ok("re-rendering, new signature" in approve_line({"state": "re-rendering", "why": "signature"}),
        "approve page: says which re-render (signature)")
+    ok("re-rendering, first line in the same font" in approve_line({"state": "re-rendering", "why": "firstline"}),
+       "approve page: says which re-render (first line)")
     for f_ in ("pulse.js", "admin_quotes_pipeline.js"):
         ok("r.why === 'signature'" in (ROOT / "app/static/js" / f_).read_text(encoding="utf-8"), f"{f_} names the signature")
+        ok("r.why === 'firstline'" in (ROOT / "app/static/js" / f_).read_text(encoding="utf-8"), f"{f_} names the first line")
         ok("light red" in (ROOT / "app/static/js" / f_).read_text(encoding="utf-8"), f"{f_} names the light red")
         ok("plum or green" in (ROOT / "app/static/js" / f_).read_text(encoding="utf-8"), f"{f_} names it too")
     ok("re-rendering one you sent back" in approve_line({"state": "re-rendering", "why": "yours"}),

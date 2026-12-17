@@ -45,14 +45,14 @@ ROWS = {"a-1": {"id": "a-1", "quote": "q1", "author": "x"},
 
 # ── with_avoid ───────────────────────────────────────────────────────────
 rows, hdr = R.with_avoid(["a-1"], ROWS, HDR)
-ok(hdr == HDR + ["avoid"] and rows == [dict(ROWS["a-1"], avoid="group:highlight; ink:plum; ink:green")],
+ok(hdr == HDR + ["avoid"] and rows == [dict(ROWS["a-1"], avoid="group:highlight; ink:plum; ink:green; lx:open")],
    f"no list of its own: every quote still avoids a highlighted key word (owner 2026-12-12) ({rows})")
 R.save(R.AVOID, {"a-1": {"tokens": ["group:highlight", "treatment:typed"], "previous": []},
                  "b-2": {"tokens": ["frame:double", "tint:key"], "previous": []}})
 rows, hdr = R.with_avoid(["a-1", "b-2"], ROWS, HDR)
 ok(hdr == HDR + ["avoid"], "with a list: the header gets the avoid column")
-ok(rows[0]["avoid"] == "group:highlight; treatment:typed; ink:plum; ink:green", f"the quote's list ({rows[0].get('avoid')})")
-ok(rows[1]["avoid"] == "tint:key; frame:double; group:highlight; ink:plum; ink:green",
+ok(rows[0]["avoid"] == "group:highlight; treatment:typed; ink:plum; ink:green; lx:open", f"the quote's list ({rows[0].get('avoid')})")
+ok(rows[1]["avoid"] == "tint:key; frame:double; group:highlight; ink:plum; ink:green; lx:open",
    f"added to the batch row's own, each once ({rows[1].get('avoid')})")
 ok("avoid" not in ROWS["a-1"], "the batch's cached rows are never changed")
 
@@ -96,7 +96,7 @@ done_line("a-1", 1)
 R.engine = engine_gives_version
 (R.REQ / "a-1.newlook").write_text("a-1", encoding="utf-8")
 R.do_requests({})
-ok(seen["csv"][0].get("avoid") == "group:highlight; treatment:typed; ink:plum; ink:green",
+ok(seen["csv"][0].get("avoid") == "group:highlight; treatment:typed; ink:plum; ink:green; lx:open",
    "the newlook CSV handed to the engine carries the quote's list")
 ok(not R.NOLOOK.exists(), "a newlook that gave version 2: nothing written to rerender_failed.csv")
 

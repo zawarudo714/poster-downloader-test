@@ -1969,7 +1969,8 @@
       're-rendering': r.why === 'plain' ? 're-rendering, no highlight'
         : r.why === 'colour' ? 're-rendering, no plum or green'
         : r.why === 'red' ? 're-rendering, no light red'
-        : r.why === 'signature' ? 're-rendering, new signature' : 're-rendering one you sent back',
+        : r.why === 'signature' ? 're-rendering, new signature'
+        : r.why === 'firstline' ? 're-rendering, first line in the same font' : 're-rendering one you sent back',
       'idle': 'finished everything it was given',
       'paused': 'paused',
       'error': 'stopped with an error',

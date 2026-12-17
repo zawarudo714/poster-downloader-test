@@ -1030,6 +1030,10 @@ RED_DIR, RED_DONE_DIR = Path("requests") / "bulk-red", Path("requests") / "bulk-
 # gone"). The engine of that day has neither; a script there is only the author's signature, in four other faces.
 SIG_DIR, SIG_DONE_DIR = Path("requests") / "bulk-signature", Path("requests") / "bulk-signature-done"
 OLD_SCRIPTS = ("yesteryear", "norican")
+# NO FIRST LINE IN ANOTHER FONT (owner, 2026-12-17, of Einstein's "A human being": "remove this type where the first
+# line is a different font"). The engine's `lx:open`, a design for long quotes. Asked of the recorded look, not of what
+# prints: MEASURED that day, 27 waiting posters had it and about 20 showed it, none approved yet, so all are re-rendered.
+LINE_DIR, LINE_DONE_DIR = Path("requests") / "bulk-firstline", Path("requests") / "bulk-firstline-done"
 # Engine ink name -> its hue band in degrees (white and black posters, the lightened small text too). The renderer's
 # half is quotes_runner.ALWAYS_AVOID; tools/test_quotes_no_highlight.py holds the two together.
 BANNED_INKS = {"plum": (280, 350), "green": (75, 170), "red": (4, 26)}
@@ -1037,7 +1041,8 @@ BANNED_INKS = {"plum": (280, 350), "green": (75, 170), "red": (4, 26)}
 RETIRE = {"highlight": (BULK_DIR, BULK_DONE_DIR, "no highlights (2026-12-12)"),
           "colour": (COLOUR_DIR, COLOUR_DONE_DIR, "no plum or green (2026-12-16)"),
           "red": (RED_DIR, RED_DONE_DIR, "no light red (2026-12-16)"),
-          "signature": (SIG_DIR, SIG_DONE_DIR, "signature font (2026-12-16)")}
+          "signature": (SIG_DIR, SIG_DONE_DIR, "signature font (2026-12-16)"),
+          "firstline": (LINE_DIR, LINE_DONE_DIR, "no first line in another font (2026-12-17)")}
 _look_seen: dict = {}                            # (poster id, version, colour) -> its look tokens, read once
 _ink_seen: dict = {}                             # the same key -> the banned ink it shows, or ""
 _script_seen: dict = {}                          # (poster id, version) -> does it print an old script font
@@ -1073,6 +1078,11 @@ def is_highlighted(pid: str, version: int, colour: str, base: Path = None) -> Op
     2026-12-12 count used: 4,436 of 4,556 rendered). None = nothing to read: the poster stays where it is."""
     toks = _look_tokens(pid, version, colour, base)
     return None if toks is None else "group:highlight" in toks
+
+
+def has_open_line(pid: str, version: int, colour: str, base: Path = None) -> bool:
+    """Was this poster designed with its first line in another font (the look part `lx:open`)? Nothing to read = False."""
+    return "lx:open" in (_look_tokens(pid, version, colour, base) or ())
 
 
 def _prints_hue(path: Path, band: tuple, dark_paper: bool, pale: bool = False) -> bool:
@@ -1162,15 +1172,15 @@ def has_old_script(pid: str, version: int, base: Path = None) -> bool:
 
 def retire_unwanted(db: Session, proj: Project, base: Path = None, *, dry: bool = False,
                     budget_s: float = 20) -> dict:
-    """Every quote whose current poster sets a key word apart, shows a banned colour or an old script font, and is still waiting (approve
+    """Every quote whose current poster sets a key word apart, shows a banned colour, an old script font or a first line in another font, and is still waiting (approve
     page or upload queue): both colours out ('rerun', not current) and a bulk re-render request. `dry`: count only
-    (Diagnostics). Returns {queued, kept_on_shop, again, highlight, colour, red, signature}: the last four split `queued` by reason;
+    (Diagnostics). Returns {queued, kept_on_shop, again, highlight, colour, red, signature, firstline}: the last five split `queued` by reason;
     `again` = (quote, reason) re-rendered for that reason once and STILL so (an engine fault: never queued twice, so
     it cannot loop; Diagnostics names them)."""
     from . import pipeline as P
     from .models import UploadTracking
     base = base or QUOTES_DIR
-    out = {"queued": 0, "kept_on_shop": 0, "again": [], "highlight": 0, "colour": 0, "red": 0, "signature": 0}
+    out = {"queued": 0, "kept_on_shop": 0, "again": [], "highlight": 0, "colour": 0, "red": 0, "signature": 0, "firstline": 0}
     rows = (db.query(ProcessedImage, SavedPoster)
               .join(SavedPoster, SavedPoster.id == ProcessedImage.saved_poster_id)
               .filter(ProcessedImage.project_id == proj.id, ProcessedImage.is_current == 1,
@@ -1189,7 +1199,8 @@ def retire_unwanted(db: Session, proj: Project, base: Path = None, *, dry: bool 
         inks = {banned_ink(*x) for x in seen} - {""}
         why = ("highlight" if any(is_highlighted(*x) for x in seen)
                else "colour" if inks - {"red"} else "red" if inks
-               else "signature" if any(has_old_script(p_, v_, b_) for p_, v_, _c, b_ in seen) else "")
+               else "signature" if any(has_old_script(p_, v_, b_) for p_, v_, _c, b_ in seen)
+               else "firstline" if any(has_open_line(*x) for x in seen) else "")
         if not why:
             continue
         if title_id in on_shop:

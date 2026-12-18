@@ -1622,6 +1622,10 @@ RETRY on it once.
 - New quote listings on the shop: if the description says "the author's name in plum" (or gold, navy blue ...), the name
   is in that colour. 37 listings from before keep the old text.
 
+## 141. QUOTE POSTERS: A REMOVED LOOK NEVER COMES BACK TO THE APPROVE PAGE — v345
+- Tolkien "Roads Go Ever On" and Sarah J. Maas "Thorns and All" are gone from the approve page and listed as dropped.
+  No poster with a highlighted phrase, plum, green, light red, the old script or a first line in another font shows up.
+
 ## NOT ON THIS LIST, ON PURPOSE
 
 **Re-importing the catalogue.** No longer needed at all — corrected

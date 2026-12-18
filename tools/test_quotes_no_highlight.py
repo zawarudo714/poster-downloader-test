@@ -132,10 +132,15 @@ ok(diag.count == 0, f"Diagnostics green after ({diag.title})")
 g = quote(7, HL)
 (QD / "requests" / "bulk-done").mkdir(parents=True, exist_ok=True)
 (QD / "requests" / "bulk-done" / f"{g}.newlook").write_text(g, encoding="utf-8")
+ok(D.check_quotes_no_highlight(db, D.Scope(db)).count == 1, "Diagnostics names it before the tick")
 got = Q.retire_unwanted(db, proj, QD)
-ok(got["queued"] == 0 and got["again"] == [(g, "highlight")] and not (bulk / f"{g}.newlook").exists()
-   and all(p.is_current for p in pics(g)), f"came back highlighted: not queued again ({got})")
-ok(D.check_quotes_no_highlight(db, D.Scope(db)).count == 1, "and Diagnostics names it")
+ok(got["queued"] == 0 and got["again"] == [(g, "highlight")] and not (bulk / f"{g}.newlook").exists(),
+   f"came back highlighted: not queued again ({got})")
+dropped = lambda pid: all(p.review_status == "unusable" for p in pics(pid)) and all(
+    sp.pipeline_status == "unusable" for sp in db.query(M.SavedPoster).filter_by(source_url=f"quote:{pid}"))
+ok(dropped(g), "and dropped from the approve page, both colours (2026-12-18: the engine found no other look)")
+ok(Q.retire_unwanted(db, proj, QD)["again"] == [] and D.check_quotes_no_highlight(db, D.Scope(db)).count == 0,
+   "a second tick: nothing waits, Diagnostics green")
 ok(D.check_quotes_no_highlight in D.CHECKS, "that check is on the Diagnostics list")
 
 # the time budget: nothing started past it, the rest next tick
@@ -186,7 +191,7 @@ for c_ in NEUTRAL:
        f"plum and green are seen on the {c_} poster")
 ok(not any(Q.banned_ink(x, 1, c_, QD) for x in (unseen, tinted, teal, red) for c_ in NEUTRAL),
    "not found: a colour given but not printed, a tinted black paper, teal, red")
-ok(D.check_quotes_no_highlight(db, D.Scope(db)).count == 4, "Diagnostics red: 3 in a banned colour + the one named above")
+ok(D.check_quotes_no_highlight(db, D.Scope(db)).count == 3, "Diagnostics red: 3 in a banned colour (the one named above was dropped)")
 kept_before = Q.retire_unwanted(db, proj, QD, dry=True)["kept_on_shop"]
 got = Q.retire_unwanted(db, proj, QD)
 ok(got["queued"] == got["colour"] == 3 and got["highlight"] == 0, f"plum, green and the one with no preview are taken off ({got})")
@@ -201,7 +206,8 @@ ok(kept_before == 3, f"the plum one on the shop is counted as kept ({kept_before
 back = coloured(28, "green")
 (QD / "requests" / "bulk-colour-done" / f"{back}.20261216-000000.newlook").write_text(back, encoding="utf-8")
 got = Q.retire_unwanted(db, proj, QD)
-ok(got["queued"] == 0 and (back, "colour") in got["again"], f"came back green: named, never queued twice ({got})")
+ok(got["queued"] == 0 and (back, "colour") in got["again"] and dropped(back),
+   f"came back green: dropped, never queued twice ({got})")
 
 # ── the light red (owner 2026-12-16): salmon small text on black only; rust on black and deep red on white stay ──
 INKS["salmon"] = {"white": "#6e2219", "black": "#d49885"}
@@ -317,7 +323,8 @@ for pid in fstays:
 fback = quote(64, OPEN)
 (QD / "requests" / "bulk-firstline-done" / f"{fback}.20261217-000000.newlook").write_text(fback, encoding="utf-8")
 got = Q.retire_unwanted(db, proj, QD)
-ok(got["queued"] == 0 and (fback, "firstline") in got["again"], f"came back the same: named, never queued twice ({got})")
+ok(got["queued"] == 0 and (fback, "firstline") in got["again"] and dropped(fback),
+   f"came back the same: dropped, never queued twice ({got})")
 
 # ── the renderer ─────────────────────────────────────────────────────────
 rows, hdr = R.with_avoid(["x"], {"x": {"id": "x", "quote": "q"}}, ["id", "quote"])

@@ -685,7 +685,7 @@ def apply_catalogue(db: Session, proj, base: Path) -> dict:
     return got
 
 
-def _take_down(db: Session, poster: SavedPoster, why: str, now, live: list) -> bool:
+def _take_down(db: Session, poster: SavedPoster, why: str, now, live: list, by: str = "engine package") -> bool:
     """Never upload a quote that left the catalogue. One already live is listed for the owner (FAA listings are
     deleted by hand; nothing here deletes on the marketplace). True when this changed something."""
     from .models import UploadTracking
@@ -703,7 +703,7 @@ def _take_down(db: Session, poster: SavedPoster, why: str, now, live: list) -> b
         poster.pipeline_status = "unusable"
         poster.unusable_reason = why
         poster.unusable_at = now
-        poster.unusable_by = "engine package"
+        poster.unusable_by = by
         changed = True
     for pi in db.query(ProcessedImage).filter(ProcessedImage.saved_poster_id == poster.id,
                                               ProcessedImage.is_current == 1):
@@ -1217,6 +1217,18 @@ def retire_unwanted(db: Session, proj: Project, base: Path = None, *, dry: bool 
         req, done_dir, by = base / RETIRE[why][0], base / RETIRE[why][1], RETIRE[why][2]
         if done_dir.exists() and any(done_dir.glob(f"{pid}.*")):
             out["again"].append((pid, why))
+            # MEASURED 2026-12-18: Tolkien "Roads Go Ever On" and Maas "Thorns and All" came back the same because the
+            # engine found no look without the removed part ("sparse" on every layout), so apply_rerender_failures
+            # put the OLD poster back on the approve page. A removed look must never wait: drop both colours, as
+            # the approve page's "unusable" does (owner: "find out", 2026-12-18). Never queued again: no loop.
+            if not dry:
+                for _pi, sp in colours.values():
+                    _take_down(db, sp, f"No new design without it: {by}. The engine found no other look.", now, [],
+                               by=by)
+                title = db.query(MasterTitle).filter_by(id=title_id).first()
+                if title is not None:
+                    P.recompute_title_status(db, title)
+                db.commit()
             continue
         if not dry and time.monotonic() - started > budget_s:     # a first tick can have ~2,000: the rest next tick
             out["later"] = out.get("later", 0) + 1

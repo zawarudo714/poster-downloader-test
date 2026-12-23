@@ -1626,6 +1626,17 @@ RETRY on it once.
 - Tolkien "Roads Go Ever On" and Sarah J. Maas "Thorns and All" are gone from the approve page and listed as dropped.
   No poster with a highlighted phrase, plum, green, light red, the old script or a first line in another font shows up.
 
+## 142. THE TEACHING ROUND AND THE EXAMPLES PAGE — v346
+- Open **Examples** (left menu, under Finding Pictures) and press **START**. The count says 0 / 300.
+- Worker Images, zoom: press **FINE**, type a note if you want one, then **KEEP**. The count goes up by one, and the
+  picture is on Examples with a green tick and your note. If you press only KEEP, the count goes up and nothing is added
+  to the page.
+- Replace a picture (PASTE PICTURE or USE MY OWN PICTURE). It asks why; press a reason or type one. Examples shows the
+  worker's picture beside yours, with the reason.
+- Look at Examples on the PC and on the phone. Press a picture to see it full screen.
+- When it looks right, press **SHOW THE WORKER FOR 7 DAYS**. Until then the worker has no Examples link at all.
+- Phone: the top bar fits the screen again. The "Pay servers" label made every page too wide.
+
 ## NOT ON THIS LIST, ON PURPOSE
 
 **Re-importing the catalogue.** No longer needed at all — corrected

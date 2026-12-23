@@ -14,7 +14,7 @@ from pathlib import Path
 # Bumped on every deploy. Templates append `?v={APP_VERSION}` to every
 # <script> and <link rel="stylesheet"> URL, so deploys force browsers to
 # refetch JS/CSS automatically — no Ctrl+Shift+R needed by users.
-APP_VERSION = "345"
+APP_VERSION = "346"
 
 
 # ── Paths ────────────────────────────────────────────────────────────────────
@@ -32,6 +32,11 @@ WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
 # read as a worker or a project (utils.list_workers, workspace_migration).
 REJECTED_DIR = Path(os.environ.get("REJECTED_DIR",
                                    WORKSPACE_DIR.parent / "rejected_originals")).resolve()
+
+# Brave's pictures of each place decided in the teaching round (v346,
+# app/teaching.py). Beside the workspace for the same reason.
+EXAMPLES_DIR = Path(os.environ.get("EXAMPLES_DIR",
+                                   WORKSPACE_DIR.parent / "example_searches")).resolve()
 
 # Database
 DATABASE_URL = os.environ.get("DATABASE_URL", f"sqlite:///{BASE_DIR / 'poster.db'}")

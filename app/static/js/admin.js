@@ -151,6 +151,7 @@
   // /admin/api/browse and is the SAME setting as KEEP on Approve Artwork
   // (9 by default), so one key means "this one is fine" on both screens.
   let keepKey = '9';
+  let exRound = null;     // the teaching round, from /admin/api/examples/round
   let pasteKey = '3';     // the zoom's paste key (review_key_paste)
   // The zoom itself lives in poster_lightbox.js (shared with Changes
   // Requested); this page wires its own buttons into it further down.
@@ -694,6 +695,9 @@
     // page must never reorder under the cursor mid-review; reviewed ones
     // sink on the next load or when the order dropdown is touched.
     onReviewed: () => { renderGallery(); refreshSummary(); },
+    // The teaching round (v346): FINE and the count beside KEEP.
+    round: () => exRound,
+    onRound: (r, p, mark) => takeRound(r, p, mark),
     // USE MY OWN PICTURE, beside the zoomed picture — and PASTE PICTURE,
     // the same dialog opened ready for a picture copied in Google (owner,
     // 2026-10-09: "like Photopea"). Ctrl+V in the zoom does the same; see
@@ -719,6 +723,22 @@
     // The renamed title object is the gallery's own, so a redraw shows it.
     onRenamed: () => renderGallery(),
   });
+  // Asked for on load and each time this tab is looked at again, because
+  // START and STOP are pressed on the Examples page.
+  function takeRound(r, p, mark) {
+    const m = (exRound && exRound.marks) || {};
+    if (p) { if (mark) m[p.poster_id] = mark; else delete m[p.poster_id]; }
+    exRound = Object.assign({ marks: m }, r);
+  }
+  async function loadRound() {
+    if (document.hidden) return;
+    try {
+      const r = await fetch('/admin/api/examples/round', { cache: 'no-store' });
+      if (r.ok) { exRound = await r.json(); LB.refreshRound(); }
+    } catch (e) { /* the next look asks again */ }
+  }
+  loadRound();
+  document.addEventListener('visibilitychange', loadRound);
   const openLightbox  = (t, p) => LB.open(t, p);
   const closeLightbox = () => LB.close();
 
@@ -726,10 +746,17 @@
   // picture leaves this day's gallery and the owner's takes its place.
   function usePick(t, extra) {
     if (!window.AdminPick) return;
+    const inZoom = LB.isOpen() && LB.current() && LB.current().master === t;
     window.AdminPick.open(Object.assign({}, extra || {}, {
       masterId: t.master_id,
       title: t.title,
+      // The teaching round: the reason is asked for, and a reason already
+      // typed in the zoom comes along.
+      teaching: !!(exRound && exRound.recording
+                   && (t.posters || []).some((p) => !p.added_by)),
+      why: inZoom ? ($('ib-lb-comment').value || '') : '',
       onDone: async (d, msg) => {
+        if (d.round) takeRound(d.round);
         await refreshTitleInPlace(t.master_id);
         if (window.toast) window.toast(msg);
       },

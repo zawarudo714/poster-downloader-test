@@ -20,9 +20,9 @@
     const pill = document.createElement('label');
     pill.className = 'bill-pill';
     pill.title = 'Monthly server bills. Tick Paid once both are paid; it comes back on the next 24th.';
-    pill.innerHTML = 'Pay servers: ' +
+    pill.innerHTML = 'Pay servers<span class="bill-detail">: ' +
       data.servers.map(s => `${esc(s.name)} ${esc(s.symbol)}${esc(s.price)}`).join(' + ') +
-      ' <input type="checkbox" aria-label="Paid"> Paid';
+      '</span> <input type="checkbox" aria-label="Paid"> Paid';
     pill.querySelector('input').addEventListener('change', async ev => {
       const box = ev.target;
       if (!box.checked) return;

@@ -55,7 +55,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.config import BACKUPS_DIR, DB_PATH, WORKSPACE_DIR          # noqa: E402
 from app.db import SessionLocal                                      # noqa: E402
 from app.models import (                                             # noqa: E402
-    AIBatch, AIBatchItem, AIUsage, ActivityLog, ChatMessage, ChatReadState, ImportJob, LedgerEntry,
+    AIBatch, AIBatchItem, AIUsage, ActivityLog, ChatMessage, ChatReadState, ExampleEntry, ExampleRound, ImportJob, LedgerEntry,
     ListingSweep, MarketplaceSnapshot, MasterTitle, PaymentRun, PipelineJob,
     ProcessedImage, Revision, SavedPoster, SearchCache, TitleAlias,
     UploadTracking, User,
@@ -189,6 +189,9 @@ def reset(db, *, wipe_titles: bool, dry_run: bool) -> None:
     # Order matters only for readability — SQLite has no FK enforcement here,
     # but deleting children first keeps the log sensible if it's interrupted.
     tables = [
+        # The teaching round points at pictures this reset deletes (v346).
+        ("example entries",  ExampleEntry),
+        ("example rounds",   ExampleRound),
         ("upload tracking",  UploadTracking),
         # Batches at OpenAI describe paintings this reset deletes (v266).
         # Spend rows go WITH the batches: they are keyed by batch id and

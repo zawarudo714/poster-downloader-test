@@ -30,6 +30,42 @@
 
   let opts = null;          // what the page told init()
   let current = null;       // { master, poster } while open, else null
+  let fineOn = false;       // FINE pressed on this picture, KEEP not yet
+
+  // ── FINE (v346, the teaching round) ───────────────────────────────────
+  // The page hands over the round (opts.round): recording or not, the
+  // count, and what each picture was marked as. FINE only gets the picture
+  // ready and turns the text box into its note; KEEP is what saves both.
+  function round() {
+    return (opts && opts.round && opts.round()) || null;
+  }
+
+  function renderFine(p) {
+    const rd = round();
+    const btn = $id('ib-lb-fine');
+    const countEl = $id('ib-lb-round');
+    const f = (opts && opts.features) || {};
+    const live = !!(rd && rd.recording && f.reviewK !== false && !p.added_by);
+    if (countEl) {
+      countEl.hidden = !(rd && rd.switched_on);
+      countEl.textContent = rd ? `Examples: ${rd.count} / ${rd.target}` : '';
+    }
+    if (btn) {
+      btn.hidden = !live;
+      btn.disabled = !!p.reviewed;
+      const was = p.reviewed && rd && rd.marks && rd.marks[p.poster_id] === 'fine';
+      btn.textContent = was ? 'FINE ✓' : (fineOn ? 'FINE ✓ NOW KEEP' : 'FINE');
+      btn.classList.toggle('lb-fine-on', fineOn || !!was);
+      btn.title = p.reviewed ? 'Already kept. Undo the KEEP first to change this.'
+        : fineOn ? 'Press again to take FINE back.'
+        : 'A good example for the worker. Press KEEP after it to save.';
+    }
+    const box = $id('ib-lb-comment');
+    if (box) {
+      box.placeholder = fineOn ? 'Note for the worker (optional), then Enter or KEEP'
+        : (f.commentPlaceholder || '(optional) comment for the user');
+    }
+  }
 
   function fileUrl(p) {
     if (opts && opts.fileUrl) return opts.fileUrl(p);
@@ -169,13 +205,29 @@
   // place, then hands the page a turn so everything DERIVED from the mark
   // (grid cell, title outline, day count) is redone by the code that owns it.
   async function toggleReviewed(t, p) {
-    const r = await fetch(`/admin/poster/${p.poster_id}/reviewed`, { method: 'POST' });
+    const fd = new FormData();
+    const here = !!(current && current.poster.poster_id === p.poster_id);
+    const withFine = here && fineOn && !p.reviewed;
+    if (withFine) {
+      fd.append('fine', '1');
+      fd.append('note', ($id('ib-lb-comment') || {}).value || '');
+    } else {
+      fd.append('fine', '0');
+    }
+    const r = await fetch(`/admin/poster/${p.poster_id}/reviewed`, { method: 'POST', body: fd });
     if (!r.ok) { alert('Could not save the mark: ' + r.status); return; }
     const d = await r.json();
     p.reviewed = !!d.reviewed;
+    if (opts && opts.onRound && d.round) opts.onRound(d.round, p, d.example);
+    // Only if the zoom still shows this picture: the answer can arrive after
+    // the owner has moved on and pressed FINE on the next one.
+    if (withFine && current && current.poster.poster_id === p.poster_id) {
+      fineOn = false;
+      if ($id('ib-lb-comment')) $id('ib-lb-comment').value = '';
+    }
     if (opts && opts.onReviewed) opts.onReviewed(t, p);
     if (current && current.poster.poster_id === p.poster_id) {
-      renderReviewed(p); renderPos(p);
+      renderReviewed(p); renderPos(p); renderFine(p);
     }
   }
 
@@ -230,6 +282,7 @@
     const lightbox = $id('ib-lightbox');
     if (!lightbox) return;
     current = { master: t, poster: p };
+    fineOn = false;
 
     // The PLACE, named first and large — a bare image of somewhere you
     // cannot name is exactly what the owner asked to never see again.
@@ -296,6 +349,8 @@
       const rk = String((typeof f.reviewKey === 'function' ? f.reviewKey() : f.reviewKey) || 'K').toUpperCase();
       keepBtn.title = `Mark this picture as looked at — the same as pressing ${rk}. Press again to undo.`;
     }
+
+    renderFine(p);
 
     // The page's own decision buttons (APPROVE / REJECT on Changes
     // Requested). The zoom only DRAWS them; what they do belongs to the
@@ -455,6 +510,27 @@
       });
     }
 
+    const fineBtn = $id('ib-lb-fine');
+    if (fineBtn) {
+      fineBtn.addEventListener('click', () => {
+        if (!current || current.poster.reviewed) return;
+        fineOn = !fineOn;
+        renderFine(current.poster);
+        if (fineOn && $id('ib-lb-comment')) $id('ib-lb-comment').focus();
+      });
+    }
+    // The keep key types a 9 while the note box has the cursor, so Enter
+    // is the keep key there, and only after FINE.
+    const noteBox = $id('ib-lb-comment');
+    if (noteBox) {
+      noteBox.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || !fineOn || !current || current.poster.reviewed) return;
+        e.preventDefault();
+        noteBox.blur();
+        if (keepBtn) keepBtn.click();
+      });
+    }
+
     loadQuickNotes();
 
     const renameBtn = $id('ib-lb-rename');
@@ -551,5 +627,6 @@
     init, open, close, step, isOpen, toggleReviewed, sourcePill,
     adminPickPill, savedLaterPill,
     current: () => current,
+    refreshRound: () => { if (current && isOpen()) renderFine(current.poster); },
   };
 })();

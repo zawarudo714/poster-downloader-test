@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% set nav_scope = 'project' %}
+{% set ex_side = 'admin' %}
+{% block title %}Examples · Admin{% endblock %}
+
+{% block content %}
+<div class="ex-page">
+  <section class="panel ex-bar">
+    <div class="panel-head"><span>EXAMPLES</span></div>
+    <div class="panel-body">
+      <div class="ex-bar-line">
+        <strong class="ex-count" id="ex-count">…</strong>
+        <span class="muted" id="ex-split"></span>
+        <button type="button" class="btn btn-ghost btn-tiny" id="ex-newest">GO TO THE NEWEST</button>
+      </div>
+      <div class="ex-bar-line">
+        <button type="button" class="btn btn-accent" id="ex-rec">START</button>
+        <span id="ex-rec-state"></span>
+      </div>
+      <div class="ex-bar-line">
+        <button type="button" class="btn btn-ghost" id="ex-show">SHOW THE WORKER FOR 7 DAYS</button>
+        <span id="ex-show-state"></span>
+      </div>
+      <p class="muted small">On Worker Images: press FINE, then KEEP, to put a good picture here. A picture you
+        replace is added by itself. KEEP on its own counts, but is not shown here. <span id="ex-brave"></span></p>
+    </div>
+  </section>
+  {% include "_examples_list.html" %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/examples.js?v={{ app_version }}"></script>
+{% endblock %}

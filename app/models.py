@@ -1851,3 +1851,50 @@ class AIUsage(Base):
     image_out       = Column(Integer, nullable=False, default=0)
     cost_usd        = Column(Float, nullable=False, default=0.0)
     recorded_at     = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class ExampleRound(Base):
+    """
+    THE OWNER'S TEACHING ROUND (v346, DECIDED 2026-12-23). One per project.
+
+    While `recording` is on, each worker picture the owner keeps or replaces
+    on Worker Images is written to example_entries, up to `target`. The rows
+    serve two readers: the worker's temporary Examples page, open only until
+    `shown_until`, and later the test of an AI check on the owner's real
+    decisions. Nothing here decides painting or pay.
+    """
+    __tablename__ = "example_rounds"
+
+    id          = Column(Integer, primary_key=True)
+    project_id  = Column(Integer, ForeignKey("projects.id"), nullable=False, unique=True)
+    recording   = Column(Integer, nullable=False, default=0)
+    target      = Column(Integer, nullable=False, default=300)
+    shown_until = Column(DateTime, nullable=True)      # None or past = hidden from workers
+    created_at  = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class ExampleEntry(Base):
+    """
+    One decision of the teaching round, in the order the owner made it.
+
+    verdict: 'kept' (counted, never shown to the worker), 'fine' (kept with
+    FINE pressed first) or 'changed' (replaced by the owner's own picture,
+    `own_poster_id`). search_state: 'waiting', 'saved' or 'failed' — whether
+    the Brave pictures of the same place are on disk (app/teaching.py).
+    """
+    __tablename__ = "example_entries"
+    __table_args__ = (
+        UniqueConstraint("round_id", "worker_poster_id", name="ux_example_picture"),
+    )
+
+    id               = Column(Integer, primary_key=True)
+    round_id         = Column(Integer, ForeignKey("example_rounds.id"), nullable=False, index=True)
+    master_title_id  = Column(Integer, ForeignKey("master_titles.id"), nullable=False, index=True)
+    worker_poster_id = Column(Integer, ForeignKey("saved_posters.id"), nullable=False, index=True)
+    own_poster_id    = Column(Integer, ForeignKey("saved_posters.id"), nullable=True, index=True)
+    verdict          = Column(String(8), nullable=False)
+    note             = Column(Text, nullable=True)
+    search_state     = Column(String(8), nullable=False, default="waiting", index=True)
+    search_tries     = Column(Integer, nullable=False, default=0)
+    search_error     = Column(Text, nullable=True)
+    created_at       = Column(DateTime, default=datetime.utcnow, nullable=False)

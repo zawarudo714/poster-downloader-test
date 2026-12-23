@@ -33,7 +33,7 @@ from deploy_gui import (DEFAULT_SERVER_CMDS, DISK_WARN_PCT,  # noqa: E402
 HOST = "178.105.34.144"
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", f"root@{HOST}"]
 REMOTE, BRANCH = "origin", "main"
-TRAILER = "\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+TRAILER = "\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
 
 
 def emit(text, tag=""):

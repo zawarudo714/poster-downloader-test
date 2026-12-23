@@ -187,12 +187,34 @@
     pasteLab.appendChild(clipBtn);
     pasteLab.appendChild(prev);
 
-    const whyLab = el('label', 'filter-label', 'Why? (optional — shown beside the ADMIN PICK label)');
+    const whyLab = el('label', 'filter-label');
+    const whyText = el('span');
+    whyLab.appendChild(whyText);
     const why = el('input');
     why.type = 'text';
     why.autocomplete = 'off';
     why.placeholder = 'e.g. the worker’s view missed the old town';
     whyLab.appendChild(why);
+    // One press for the usual reasons: the same list as the zoom's buttons
+    // (the `flag_quick_notes` setting). Outside the label, so a press does
+    // not count as a click on the text box.
+    const whyBtns = el('div', 'admin-pick-why');
+    fetch('/admin/api/quick_notes', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { notes: [] }))
+      .then((d) => (d.notes || []).forEach((note) => {
+        const b = el('button', 'btn btn-ghost btn-tiny', note);
+        b.type = 'button';
+        b.addEventListener('click', () => {
+          const cur = why.value.trim();
+          const has = cur.split(',').some(
+            (part) => part.trim().toLowerCase() === note.trim().toLowerCase());
+          if (!has) why.value = cur ? `${cur}, ${note}` : note;
+          // Back to the send button, so Enter still finishes the job.
+          go.focus();
+        });
+        whyBtns.appendChild(b);
+      }))
+      .catch(() => { /* the text box still works */ });
 
     // Progress sits here, next to what is changing — never on the button.
     const status = el('div', 'admin-pick-status mono muted');
@@ -214,13 +236,13 @@
     url.addEventListener('keydown', (e) => { if (e.key === 'Enter') send({}); });
     // After a paste the focus sits on USE THIS PICTURE, so Enter sends.
 
-    [urlLab, fileLab, pasteLab, whyLab, status, actions].forEach((n) => form.appendChild(n));
+    [urlLab, fileLab, pasteLab, whyLab, whyBtns, status, actions].forEach((n) => form.appendChild(n));
     [head, lead, form].forEach((n) => card.appendChild(n));
     box.appendChild(bg);
     box.appendChild(card);
     document.body.appendChild(box);
 
-    box._parts = { name, url, file, why, status, go, cancel,
+    box._parts = { name, url, file, why, whyText, status, go, cancel,
                    zone, prev, prevImg, prevCap };
     // A pasted PICTURE, anywhere in the open dialog, is the picture to use.
     // A pasted link or text is left alone, so the link box still works.
@@ -264,7 +286,10 @@
     p.name.textContent = opts.title || '';
     p.url.value = '';
     p.file.value = '';
-    p.why.value = '';
+    p.why.value = opts.why || '';
+    p.whyText.textContent = opts.teaching
+      ? 'Why? (the worker sees this on the Examples page)'
+      : 'Why? (optional — shown beside the ADMIN PICK label)';
     p.status.textContent = '';
     p.go.disabled = false;
     clearPasted();
@@ -301,7 +326,14 @@
       p.url.focus();
       return;
     }
+    // The worker and the later AI check both learn from the reason.
+    if (job.teaching && !p.why.value.trim()) {
+      p.status.textContent = 'Say why first: press a reason above, or type one.';
+      p.why.focus();
+      return;
+    }
     const fd = new FormData();
+    if (job.teaching) fd.append('teaching_round', '1');
     if (chosen) fd.append('file', chosen);
     else fd.append('url', link);
     fd.append('reason', p.why.value.trim());

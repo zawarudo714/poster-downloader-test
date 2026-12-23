@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% set ex_side = 'worker' %}
+{% block title %}Examples · {{ user.username }}{% endblock %}
+
+{% block content %}
+<div class="ex-page">
+  <section class="panel ex-bar">
+    <div class="panel-head"><span>EXAMPLES</span></div>
+    <div class="panel-body">
+      <p><strong>FINE</strong> means your picture was good. Find more like it.
+        <strong>CHANGED</strong> means a better picture was used. Compare the two, and look for that kind of
+        picture next time. Press a picture to see it full screen.</p>
+      <button type="button" class="btn btn-ghost btn-tiny" id="ex-newest">GO TO THE NEWEST</button>
+    </div>
+  </section>
+  {% include "_examples_list.html" %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/examples.js?v={{ app_version }}"></script>
+{% endblock %}

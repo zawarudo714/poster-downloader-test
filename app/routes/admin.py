@@ -68,6 +68,7 @@ from ..projects import (
 )
 from ..timeutil import fmt_local, local_today
 from ..templating import templates, _flag_history
+from .. import teaching
 from ..rejected_originals import remove_picture_file
 from ..utils import (
     count_live_posters_for_master,
@@ -2487,6 +2488,7 @@ def admin_delete_poster(
         db, [sp], now=datetime.utcnow(), admin=admin, pay=False,
         note=(f"[admin] {note.strip()}" if note.strip() else "[admin] deleted by admin"),
         verdict="admin-deleted" + (f": {note.strip()}" if note.strip() else ""))
+    teaching.forget(db, sp.id)
     # Recompute title state
     mt = db.query(MasterTitle).filter_by(id=sp.master_title_id).first()
     if mt:
@@ -2528,6 +2530,8 @@ def admin_delete_poster(
 @router.post("/poster/{poster_id}/reviewed", dependencies=[TRAVEL_ONLY])
 def admin_toggle_reviewed(
     poster_id: int,
+    fine: int = Form(0),
+    note: str = Form(""),
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
@@ -2539,6 +2543,10 @@ def admin_toggle_reviewed(
     Toggling, not setting, because a mis-press must be undoable with the same
     key — and un-pressing takes a picture still only QUEUED for painting back
     out, so the mistake costs nothing. It gates no approval and no payment.
+
+    While the teaching round records (v346, app/teaching.py) the mark is also
+    a decision: `fine` and `note` come from the FINE button beside KEEP, and
+    un-pressing takes the decision back.
     """
     sp = db.query(SavedPoster).filter_by(id=poster_id).first()
     if not sp or sp.deleted_at is not None:
@@ -2552,16 +2560,26 @@ def admin_toggle_reviewed(
         sp.reviewed_at = None
     # Un-pressed K: a picture already queued for painting comes back out.
     pulled_back = 0 if now_reviewed else pull_back_pictures(db, [sp])
+    t = db.query(MasterTitle).filter_by(id=sp.master_title_id).first()
+    if now_reviewed:
+        entry = teaching.record_keep(db, sp, t.project_id, fine=bool(fine), note=note)
+    else:
+        teaching.forget(db, sp.id)
+        entry = None
     log_activity(
         db, user=admin,
         action="reviewed" if now_reviewed else "unreviewed",
         target_type="saved_poster", target_id=sp.id,
         details={"filename": sp.filename, "master_id": sp.master_title_id,
-                 "pulled_back_from_painting": pulled_back},
+                 "pulled_back_from_painting": pulled_back,
+                 "example": entry.verdict if entry else None},
     )
     db.commit()
+    teaching.save_searches_soon(db)
     return JSONResponse({"ok": True, "reviewed": now_reviewed,
-                         "pulled_back": pulled_back})
+                         "pulled_back": pulled_back,
+                         "example": entry.verdict if entry else None,
+                         "round": teaching.state(db, t.project_id)})
 
 
 @router.post("/title/{master_id}/rename")
@@ -2641,6 +2659,8 @@ def admin_retire_title(
     _withdraw_pictures(db, posters, now=now, admin=admin,
                        note=f"[retired, paid] {reason}",
                        verdict=f"title retired: {reason}")
+    for sp in posters:
+        teaching.forget(db, sp.id)
 
     mt.status = "unusable"
     mt.unusable_reason = reason
@@ -2799,6 +2819,7 @@ def admin_pick_title(
     reason: str = Form(""),
     confirm_same_picture: int = Form(0),
     confirm_flagged: int = Form(0),
+    teaching_round: int = Form(0),
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
@@ -3044,6 +3065,10 @@ def admin_pick_title(
     # files stay until REPLACED ON FAA is ticked.
     from .. import reedit as RE
     RE.carry_to(sp, live)
+    # The teaching round (v346): only a replacement made on Worker Images
+    # starts a new row (teaching_round=1); a row that exists follows.
+    teaching.record_change(db, live, sp, t.project_id, reason=reason,
+                           new_entries=bool(teaching_round))
 
     # 5 · The title is finished, and a retired one comes back.
     was = t.status
@@ -3130,8 +3155,10 @@ def admin_pick_title(
                              "total": round(_time.monotonic() - _t0, 1)}},
     )
     db.commit()
+    teaching.save_searches_soon(db)
 
     return JSONResponse({"ok": True, "poster_id": sp.id,
+                         "round": teaching.state(db, t.project_id),
                          "replaced": len(live),
                          "unretired": was == "unusable",
                          "sent_to_painting": bool(gl.get("posters", 0)),
@@ -3167,6 +3194,7 @@ def flag_poster(
     # the worker must be able to swap it: if it is only QUEUED, it comes
     # back out (v265). One already being painted is left to finish.
     pull_back_pictures(db, [sp])
+    teaching.forget(db, sp.id)      # sent back, so it is no longer a KEEP
     if existing:
         existing.comment       = comment.strip() or None
         existing.flagged_by    = admin.username
@@ -3341,6 +3369,8 @@ def mark_similar(
     )
     db.add(rev)
     pull_back_pictures(db, posters)       # same reason as a single flag
+    for p in posters:
+        teaching.forget(db, p.id)
 
     # Mark the master as needing revision so it surfaces on the worker side.
     mt = db.query(MasterTitle).filter_by(id=primary.master_title_id).first()

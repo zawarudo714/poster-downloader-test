@@ -1,0 +1,14 @@
+{# The list and the full-screen view, shared by the owner's Examples page
+   and the worker's (v346). static/js/examples.js fills it; `ex_side` is
+   'admin' or 'worker'. #}
+<p class="ex-empty muted" id="ex-empty" hidden>Nothing here yet.</p>
+<div class="ex-list" id="examples-root" data-side="{{ ex_side }}"></div>
+
+<div class="ex-full" id="ex-full" hidden>
+  <img id="ex-full-img" alt="">
+  <div class="ex-full-bar">
+    <span id="ex-full-cap"></span>
+    <button type="button" class="btn btn-accent" id="ex-full-flip" hidden>SHOW THE OTHER ONE</button>
+    <button type="button" class="btn btn-ghost" id="ex-full-close">CLOSE</button>
+  </div>
+</div>

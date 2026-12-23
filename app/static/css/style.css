@@ -6604,6 +6604,12 @@ input[type=date]::-webkit-calendar-picker-indicator { cursor: pointer; opacity: 
   padding: 2px 9px; border: 1px solid var(--accent); border-radius: 999px;
   font-size: 11px; color: var(--text); white-space: nowrap; cursor: pointer; }
 .bill-pill input { margin: 0; cursor: pointer; }
+/* On a phone the prices and the ADMIN badge made the bar, and so every page,
+   wider than the screen (v346). */
+@media (max-width: 640px) {
+  .bill-detail, .user-pill:has(.bill-pill) .role-badge { display: none; }
+  .bill-pill { margin-right: 0; padding: 2px 7px; }
+}
 
 /* Middle-click zoom (image_zoom.js, v309): a zoomed picture is dragged. */
 img.is-zoomed { cursor: grab; user-select: none; }
@@ -6641,3 +6647,49 @@ img.is-zoomed.is-1x { cursor: zoom-in; }
   color: rgb(var(--ptint)); background: rgb(var(--ptint) / 0.16);
 }
 @media (max-width: 1100px) { .tp-name { display: none; } .tp-proj { padding-right: 4px; } }
+
+/* The Examples page (v346): the worker's picture beside the owner's, as
+   large as the screen allows. On a phone the two stack, so each one still
+   fills the width. */
+body .page:has(.ex-page) { max-width: none; }
+.ex-bar { margin-bottom: 18px; }
+.ex-bar-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
+.ex-count { font-size: 22px; }
+.ex-row { margin-bottom: 28px; padding: 14px; background: var(--card); border: 1px solid var(--border);
+  border-left: 4px solid var(--success); border-radius: 8px; scroll-margin-top: 70px; }
+.ex-row.ex-changed { border-left-color: var(--skip); }
+.ex-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
+.ex-head h3 { margin: 0; font-size: 18px; }
+.ex-no { min-width: 28px; color: var(--subtext); font-size: 14px; }
+.ex-tag { padding: 3px 10px; border-radius: 4px; font-size: 12px; font-weight: 700;
+  background: var(--success); color: var(--bg); }
+.ex-changed .ex-tag { background: var(--skip); }
+.ex-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: center; }
+.ex-fig { margin: 0; min-width: 0; }
+.ex-fig figcaption { margin-top: 6px; text-align: center; color: var(--subtext); font-size: 13px; }
+.ex-pic { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.ex-pic img { display: block; width: 100%; height: auto; max-height: 82vh; object-fit: contain; border-radius: 6px; }
+.ex-missing { padding: 60px 12px; text-align: center; border: 1px dashed var(--border); border-radius: 6px; }
+.ex-ok { text-align: center; padding: 12px; }
+.ex-tick { color: var(--success); font-size: 84px; line-height: 1; }
+.ex-ok-word { color: var(--success); font-size: 24px; font-weight: 700; }
+.ex-note { margin: 14px auto 0; max-width: 46ch; font-size: 17px; line-height: 1.45; overflow-wrap: anywhere; }
+.ex-why { margin: 12px 0 0; font-size: 17px; line-height: 1.45; overflow-wrap: anywhere; }
+.ex-full { position: fixed; inset: 0; z-index: 300; display: flex; flex-direction: column;
+  align-items: center; background: #000; }
+.ex-full[hidden] { display: none; }
+.ex-full img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+.ex-full-bar { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px;
+  padding: 10px; color: #fff; }
+@media (max-width: 760px) {
+  .ex-pair { grid-template-columns: 1fr; }
+  /* Edge to edge, so the pictures are as large as the phone allows. */
+  body .page:has(.ex-page) { padding-left: 6px; padding-right: 6px; }
+  .ex-row { padding: 8px; }
+  .ex-no { display: none; }
+  .ex-tick { font-size: 44px; }
+}
+/* FINE, once pressed: it waits for KEEP. */
+.btn.lb-fine-on { background: var(--success); color: var(--bg); }
+.lb-round { font-size: 12px; color: var(--subtext); }
+.admin-pick-why { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }

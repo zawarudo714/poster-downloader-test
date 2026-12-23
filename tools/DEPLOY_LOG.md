@@ -15,6 +15,7 @@ cost far more to read, answer a different question, and on a mounted working
 copy `git status` cannot refresh its index — it reports stale answers with
 no warning.
 
+- **2026-12-18 09:02** · `[178.105.34.144]` · `220e57f0` · v345 · v345: a quote that comes back from its re-render with a removed look is dropped, never put back on the approve page
 - **2026-12-17 15:35** · `[178.105.34.144]` · `4f4dcbb1` · v344 · v344: quote descriptions no longer name a colour the poster does not print
 - **2026-12-17 15:21** · `[178.105.34.144]` · `84de3eba` · v343 · v343: quote posters: no long quote has its first line in another font; the 27 waiting ones are re-rendered
 - **2026-12-16 19:38** · `[178.105.34.144]` · `6165c68f` · v342 · v342: the light-red check looks at the old engines' posters only, so the new rust posters are not sent round again
@@ -44,4 +45,3 @@ no warning.
 - **2026-12-08 12:48** · `[178.105.34.144]` · `6414d7c2` · v318 · v318: daily upload run per project (start time, hours, new 'fixed hours'); quotes can run 10:00-22:00 with approved posters going out at once; two node tests repaired
 - **2026-12-08 12:20** · `[178.105.34.144]` · `3a752257` · v317 · v317: Storage panel for quotes says it is the same Storage Box (green, not red); TEST WRITE writes into the project's own folder
 - **2026-12-08 12:15** · `[178.105.34.144]` · `291bd103` · v316 · v316: Quote Posters shows no travel mechanisms (Needs Attention cards, USE MY OWN PICTURE, worker pages, bulk statuses, editor); 39 travel-only actions refuse for quotes; All Projects quotes card shows quote stages; 'Working on' shows titles
-- **2026-12-08 11:41** · `[178.105.34.144]` · `387909df` · v315 · v315: quotes fully separate from travel (own Pipeline page, per-tab project, no Stats/Peek/Usage), sidebar live-status panel, charts no longer replay on refresh, Storage Box shows inherited sign-in, review batch size box, engine package changes (retitles, v3 descriptions, brand paragraph, take-downs), colour alternation, render pause fix, node 1.37.0 sizing fix

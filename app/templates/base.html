@@ -131,6 +131,7 @@
               {% if pctx.get('has_sourcing', true) %}
               <a href="/admin/revisions" class="navlink {% if active_tab == 'revisions' %}active{% endif %}">Changes&nbsp;Requested<span class="nav-badge" data-nav-badge="revisions" hidden>0</span></a>
               <a href="/admin/skipped"   class="navlink {% if active_tab == 'skipped' %}active{% endif %}">Skipped</a>
+              <a href="/admin/examples"  class="navlink {% if active_tab == 'examples' %}active{% endif %}">Examples</a>
               {% endif %}
             </div>
 
@@ -227,6 +228,10 @@
           {% else %}
             <a href="/"                class="navlink {% if active_tab == 'dashboard' %}active{% endif %}">Dashboard</a>
             <a href="/history"         class="navlink {% if active_tab == 'history' %}active{% endif %}">Save&nbsp;History</a>
+            {# Only while the owner shows it (v346, app/teaching.py). #}
+            {% if pctx.get('examples_open') %}
+            <a href="/examples"        class="navlink {% if active_tab == 'examples' %}active{% endif %}">Examples</a>
+            {% endif %}
             <a href="/stats"           class="navlink {% if active_tab == 'stats' %}active{% endif %}">Stats</a>
             <a href="/chat"            class="navlink chat-nav {% if active_tab == 'chat' %}active{% endif %}">Chat<span class="nav-badge nav-badge-error" id="nav-chat-badge" data-chat-badge hidden>0</span></a>
             {#

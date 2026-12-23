@@ -265,7 +265,17 @@ def project_context(request, db: Session, user: Optional[User]) -> dict:
         # have nothing to show there (MULTIPROJECT.md: dead screens are
         # hidden, not merely unused).
         "has_sourcing": _has_sourcing(proj),
+        # The worker's Examples link, only while the owner shows the page
+        # (v346, app/teaching.py). The admin's own link is always there.
+        "examples_open": _examples_open(db, proj, user),
     }
+
+
+def _examples_open(db: Session, proj, user) -> bool:
+    if proj is None or user.role == "admin":
+        return False
+    from .teaching import worker_can_see
+    return worker_can_see(db, proj)
 
 
 def _has_sourcing(proj) -> bool:

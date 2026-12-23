@@ -5,6 +5,11 @@ A replaced decision stays here, marked SUPERSEDED, never deleted.
 Older decisions are tagged `DECIDED <date>` where they apply (in the docs and
 in `AUDIT.md`); search for `DECIDED` to find them.
 
+- 2026-12-23 · Teaching round (v346): the owner checks 300 worker pictures by hand once. FINE then KEEP shows the picture
+  to the worker as "Fine"; KEEP alone only counts; a replacement shows as "Changed", both pictures and the reason. The
+  worker sees the Examples page only after SHOW, for 7 days. Brave's pictures of each place are saved for the later
+  green-light / red-light check, which is NOT built: it learns on 200 and is tested blind on 100, after more talk with the
+  owner · it should lighten the checking, now about 4,600 pictures behind · `app/teaching.py`, `tools/test_examples.py`.
 - 2026-12-17 · Quote posters: no long quote has its first line in another font (v343). The 27 waiting ones are
   re-rendered; the two quotes on the shop stay · owner: "remove this type where the first line is a different font" ·
   `quote_engine/DECISIONS.md`.

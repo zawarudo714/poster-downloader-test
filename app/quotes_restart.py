@@ -30,6 +30,7 @@ from pathlib import Path
 from . import quotes as Q
 from .models import MasterTitle, ProcessedImage, SavedPoster, UploadTracking
 
+SCRAP_NOTE = "Restart with the new quote engine"      # delete_note of every scrapped poster; Diagnostics reads it
 OUT_LISTS = ("done.csv", "manifest.csv", "descriptions.csv", "needs-a-look.csv", "failed.csv", "errors.csv")
 BACKED_UP = (["ready.csv", "avoid.json", "runner_state.json", "site_state.json", "listing.csv", "takedown.csv",
               "rerender_failed.csv", "runner_status.json"] + [f"out/{n}" for n in OUT_LISTS]
@@ -190,7 +191,7 @@ def run(db, proj, *, expect: int, day: str, base: Path = None) -> dict:
                                             ProcessedImage.review_status != "discarded").update(
                 {"review_status": "superseded", "is_current": 0}, synchronize_session=False)
             db.query(SavedPoster).filter(SavedPoster.id.in_(ids)).update(
-                {"deleted_at": now, "delete_note": f"Restart with the new quote engine, {day}"},
+                {"deleted_at": now, "delete_note": f"{SCRAP_NOTE}, {day}"},
                 synchronize_session=False)
         db.query(MasterTitle).filter(MasterTitle.id.in_(part)).update(
             {"pipeline_status": None}, synchronize_session=False)

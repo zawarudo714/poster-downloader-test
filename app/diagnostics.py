@@ -467,7 +467,10 @@ def _claimed_by_columns(db: Session) -> set[str]:
 # ═══════════════════════════════════════════════════════════════════════════
 
 def check_complete_without_posters(db: Session, scope: Scope) -> CheckResult:
-    """Titles marked complete that have nothing saved on them at all."""
+    """Titles marked complete that have nothing saved on them at all. Not a quote scrapped by a restart: it waits for
+    the renderer to draw it again (quotes_restart.py), and check_quote_renderer_moves watches the renderer."""
+    from .quotes_restart import SCRAP_NOTE
+    redraw = db.query(SavedPoster.master_title_id).filter(SavedPoster.delete_note.like(SCRAP_NOTE + "%"))
     sub = (
         db.query(SavedPoster.master_title_id)
           .filter(SavedPoster.deleted_at.is_(None))
@@ -476,7 +479,7 @@ def check_complete_without_posters(db: Session, scope: Scope) -> CheckResult:
     q = (
         db.query(MasterTitle)
           .filter(MasterTitle.status == "complete",
-                  ~MasterTitle.id.in_(sub),
+                  ~MasterTitle.id.in_(sub), ~MasterTitle.id.in_(redraw),
                   scope.titles)
     )
     total = q.count()

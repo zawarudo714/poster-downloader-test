@@ -203,6 +203,19 @@ try:
 except RuntimeError as e:
     ok("already finished" in str(e), f"a second run: refused ({e})")
 
+from app import diagnostics as DG  # noqa: E402
+empty = DG.check_complete_without_posters(db, DG.Scope(db, None))
+ok(empty.count == 0, f"Diagnostics does not call scrapped quotes finished work that was lost ({empty.count})")
+worst = db.get(M.SavedPoster, posters[11, "W"]), db.get(M.SavedPoster, posters[11, "B"])
+note = worst[0].delete_note
+for x in worst:
+    x.delete_note = None
+db.flush()
+ok(DG.check_complete_without_posters(db, DG.Scope(db, None)).count == 1, "but a title emptied any other way still shows")
+for x in worst:
+    x.delete_note = note
+db.commit()
+
 # ── version 1 again ──────────────────────────────────────────────────────
 f = B / "ready" / f"{pid_of(12)}.v1"
 f.mkdir()

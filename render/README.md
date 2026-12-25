@@ -30,6 +30,12 @@ The runner's docstring lists every folder and file.
   newlook of that quote gets it as the CSV's `avoid` column. `avoid_menu.json` is the package's `avoid.py menu`,
   rewritten once per package. A newlook that gives no new version writes `rerender_failed.csv`; the site then puts the
   old poster back and undoes that re-render's ticks. Test: `tools/test_quotes_runner_avoid.py`.
+- **Start again with a new engine (v347, `app/quotes_restart.py`):** scraps every quote no upload was ever tried for, so it is
+  drawn again; what is on the shop, half on the shop, failed, removed or set aside as unusable stays. In this order:
+  `stop render` · install the package · in `web`: `quotes_restart.plan(db, proj)` counts and changes nothing · the owner's
+  yes to that number · `quotes_restart.run(db, proj, expect=<number>, day="YYYY-MM-DD")` · `start render`. It copies the
+  database and the renderer's lists to `scrapped-<day>/` first and moves old previews and requests there. Interrupted: run
+  it again with the same `day`. Test: `tools/test_quotes_restart.py`.
 - **Never delete** `out/_work/` (the engine's look history) or `runner_state.json` (which done lines were handled).
 
 ## Tested

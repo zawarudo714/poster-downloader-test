@@ -15,6 +15,7 @@ cost far more to read, answer a different question, and on a mounted working
 copy `git status` cannot refresh its index — it reports stale answers with
 no warning.
 
+- **2026-12-23 11:58** · `[178.105.34.144]` · `d73bf6e0` · v346 · v346: teaching round (FINE, KEEP and replaced pictures) and the Examples page, hidden from the worker until SHOW; the top bar fits a phone again
 - **2026-12-18 09:02** · `[178.105.34.144]` · `220e57f0` · v345 · v345: a quote that comes back from its re-render with a removed look is dropped, never put back on the approve page
 - **2026-12-17 15:35** · `[178.105.34.144]` · `4f4dcbb1` · v344 · v344: quote descriptions no longer name a colour the poster does not print
 - **2026-12-17 15:21** · `[178.105.34.144]` · `84de3eba` · v343 · v343: quote posters: no long quote has its first line in another font; the 27 waiting ones are re-rendered
@@ -44,4 +45,3 @@ no warning.
 - **2026-12-08 13:11** · `[178.105.34.144]` · `c4c4744a` · v319 · v319: sales start date per account (earnings); listing check for one account or all; listing check start count no longer doubled
 - **2026-12-08 12:48** · `[178.105.34.144]` · `6414d7c2` · v318 · v318: daily upload run per project (start time, hours, new 'fixed hours'); quotes can run 10:00-22:00 with approved posters going out at once; two node tests repaired
 - **2026-12-08 12:20** · `[178.105.34.144]` · `3a752257` · v317 · v317: Storage panel for quotes says it is the same Storage Box (green, not red); TEST WRITE writes into the project's own folder
-- **2026-12-08 12:15** · `[178.105.34.144]` · `291bd103` · v316 · v316: Quote Posters shows no travel mechanisms (Needs Attention cards, USE MY OWN PICTURE, worker pages, bulk statuses, editor); 39 travel-only actions refuse for quotes; All Projects quotes card shows quote stages; 'Working on' shows titles

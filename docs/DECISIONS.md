@@ -5,6 +5,10 @@ A replaced decision stays here, marked SUPERSEDED, never deleted.
 Older decisions are tagged `DECIDED <date>` where they apply (in the docs and
 in `AUDIT.md`); search for `DECIDED` to find them.
 
+- 2026-12-25 · Every quote poster not on the shop is scrapped and drawn again with the engine of 2026-12-25 (v347); what is on
+  the shop keeps its design · owner: "The new engine is approved, do the restart" · `render/README.md`, "Start again"; the
+  count he agrees to is recorded in `quote_engine/DECISIONS.md`.
+- 2026-12-23 · Uploads of this repository use the older GitHub sign-in saved on this computer, not the `i11usination` one · owner: "Yes, use it" · `docs/FAILURES.md`.
 - 2026-12-23 · Teaching round (v346): the owner checks 300 worker pictures by hand once. FINE then KEEP shows the picture
   to the worker as "Fine"; KEEP alone only counts; a replacement shows as "Changed", both pictures and the reason. The
   worker sees the Examples page only after SHOW, for 7 days. Brave's pictures of each place are saved for the later

@@ -120,12 +120,15 @@ def status(state, **kw):
              state=state)
     if state != "waiting-for-engine":
         try:
-            ids = {i for b in batches() for i in batch_rows(b)[0]}
+            every = {i: r for b in batches() for i, r in batch_rows(b)[0].items()}
+            ids = set(every)
             s["total"] = len(ids)
             # quotes, not done lines: a re-render adds a line, and a quote that left the catalogue no longer counts
-            s["done"] = len({r["id"] for r in read_csv(OUT / "done.csv")} & ids)
+            made, drawn = {r["id"] for r in read_csv(OUT / "done.csv")}, drawn_quotes()
+            s["done"] = sum(1 for i, r in every.items() if i in made or r.get("quote_id") in drawn)
             s["given_up"] = sorted(i for i, n in load(STATE, {}).get("runs", {}).items()
-                                   if n >= TRIES and i in ids - finished_ids())
+                                   if n >= TRIES and i in ids - finished_ids()
+                                   and every[i].get("quote_id") not in drawn)
         except Exception:                                     # a count must never stop the loop
             pass
     save(STATUS, s)
@@ -134,6 +137,13 @@ def status(state, **kw):
 
 def finished_ids():
     return {r["id"] for n in ("done.csv", "needs-a-look.csv", "failed.csv") for r in read_csv(OUT / n)}
+
+
+def drawn_quotes():
+    """quote_ids with a finished poster. A package that fixes a quote's text can give it a new poster id; asked by id
+    alone, the quote looked unfinished and was drawn again, and the site then ignored the picture, because it already
+    has that quote number (2026-12-25: Tolstoy 396, on the shop)."""
+    return {r["quote_id"] for r in read_csv(OUT / "done.csv") if r.get("quote_id")}
 
 
 def kill_tree(pid):
@@ -522,14 +532,15 @@ def do_chunk(state):
     if why:
         status("paused", reason=why)
         return False
-    finished = finished_ids()
+    finished, drawn = finished_ids(), drawn_quotes()
     # Runs that ENDED (or got stuck), counted after the run. The old count, `tried`, went up before it, so two
     # restarts of this container gave a quote up that was never at fault: 5 quotes by 2026-12-10.
     state.pop("tried", None)
     runs = state.setdefault("runs", {})
     for b in batches():
         rows, hdr = batch_rows(b)
-        todo = [i for i in rows if i not in finished and runs.get(i, 0) < TRIES][:CHUNK]
+        todo = [i for i in rows if i not in finished and rows[i].get("quote_id") not in drawn
+                and runs.get(i, 0) < TRIES][:CHUNK]
         if not todo:
             continue
         status("rendering", batch=b.name, current=todo)

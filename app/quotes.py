@@ -139,12 +139,13 @@ def _admin_user(db: Session) -> Optional[User]:
 
 
 def _imported(db: Session, proj: Project) -> dict[int, int]:
-    """{quote number: highest version imported}, one query."""
+    """{quote number: highest version imported}, one query. Posters that are deleted do not count: after a restart
+    (quotes_restart.py) a quote's versions begin at 1 again."""
     from sqlalchemy import func
     rows = (db.query(MasterTitle.external_id, func.max(ProcessedImage.attempt))
               .join(SavedPoster, SavedPoster.master_title_id == MasterTitle.id)
               .join(ProcessedImage, ProcessedImage.saved_poster_id == SavedPoster.id)
-              .filter(MasterTitle.project_id == proj.id)
+              .filter(MasterTitle.project_id == proj.id, SavedPoster.deleted_at.is_(None))
               .group_by(MasterTitle.external_id).all())
     return {int(n): int(v or 0) for n, v in rows if n is not None}
 
@@ -353,6 +354,8 @@ def import_one(db: Session, proj: Project, line: dict, folder: Path) -> MasterTi
                .filter(SavedPoster.master_title_id == title.id,
                        SavedPoster.deleted_at.is_(None),
                        SavedPoster.variant.isnot(None)).all()}
+    if not posters:                                   # new, or scrapped and drawn again: today's catalogue names it
+        title.marketplace_title = listing
     from PIL import Image
     for variant, c in COLOURS:
         jpg = folder / f"{pid}-{c}.jpg"

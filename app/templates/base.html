@@ -200,11 +200,12 @@
                 <a href="/admin/earnings"  class="navlink {% if active_tab == 'earnings' %}active{% endif %}">Earnings</a>
               </div>
             </div>
-            {% set market_active = active_tab in ('listings',) %}
+            {% set market_active = active_tab in ('listings', 'market') %}
             <div class="nav-group {% if market_active %}has-active{% endif %}" data-nav-group data-nav-tint="market">
               <button type="button" class="navlink nav-group-btn {% if market_active %}active{% endif %}" aria-expanded="false">Marketplace&nbsp;▾</button>
               <div class="nav-group-menu">
                 <a href="/admin/listings"  class="navlink {% if active_tab == 'listings' %}active{% endif %}">Listing check</a>
+                <a href="/admin/market"    class="navlink {% if active_tab == 'market' %}active{% endif %}">What&nbsp;sells</a>
               </div>
             </div>
             {% set people_active = active_tab in ('chat', 'users', 'audit') %}

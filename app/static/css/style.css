@@ -6693,3 +6693,14 @@ body .page:has(.ex-page) { max-width: none; }
 .btn.lb-fine-on { background: var(--success); color: var(--bg); }
 .lb-round { font-size: 12px; color: var(--subtext); }
 .admin-pick-why { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+
+/* The What sells page (v349). */
+.mk-page { display: grid; gap: 18px; }
+.mk-page > * { min-width: 0; }
+.mk-page .table-wrap { overflow-x: auto; }
+.mk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.mk-sale { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 8px; color: var(--text);
+  text-decoration: none; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+.mk-sale:hover { border-color: var(--accent); }
+.mk-sale img, .mk-none { width: 100%; aspect-ratio: 1; object-fit: contain; }
+.mk-none { display: grid; place-items: center; color: var(--subtext); font-size: 12px; }

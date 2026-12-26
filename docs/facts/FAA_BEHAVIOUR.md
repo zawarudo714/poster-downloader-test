@@ -81,3 +81,14 @@ A sample of 261 of those 2,400 had only 17 distinct upload dates (6 Apr
 to 12 Oct 2026), with 35 of the sample on each of 6 Apr, 11 Apr and 22 Apr:
 it uploads in bulk dumps of likely thousands per day. That says nothing
 about an ordinary member's limit; a brand account's rules are unknown (`LEAD`).
+
+## The recently sold prints page (`/recentprintsales.html`)
+
+`MEASURED 2026-12-26`:
+- The Linux server gets 200 on this page with a plain client. (Listing pages answered it 403 on 2026-08-24.) robots.txt
+  does not forbid it.
+- About 194 sales. The page says "250 randomly selected ... within the past 24 hours", but a refresh shuffles the ORDER,
+  not the sales: five loads over nine minutes gave 194 and then only 4 new ones, and the oldest was 11 hours old.
+- Every sale has title, artist, product, town and "N Hours Ago", in the page's plain HTML.
+- `render.fineartamerica.com` (the pictures) answered 403 after 59 pictures at about 3 a second. The site's own rule for
+  us: one every 15 seconds, and an hour's wait after any refusal.

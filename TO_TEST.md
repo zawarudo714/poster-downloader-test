@@ -1637,6 +1637,11 @@ RETRY on it once.
 - When it looks right, press **SHOW THE WORKER FOR 7 DAYS**. Until then the worker has no Examples link at all.
 - Phone: the top bar fits the screen again. The "Pay servers" label made every page too wide.
 
+## 143. WHAT SELLS ON FINEARTAMERICA — v349
+- Marketplace menu, **What sells**. It says "Saving since 26 Dec 2026" and lists each day with "6 of 6" saves.
+- Press SEE THE SALES on a day: the sales show as pictures with title, product, town and time.
+- "Pictures still to come" goes down to nothing within a few hours of each save. If it never does, tell me.
+
 ## NOT ON THIS LIST, ON PURPOSE
 
 **Re-importing the catalogue.** No longer needed at all — corrected

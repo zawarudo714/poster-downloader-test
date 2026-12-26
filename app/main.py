@@ -19,6 +19,7 @@ from .db import init_db
 from .routes import admin as admin_routes
 from .routes import earnings_admin as earnings_routes
 from .routes import examples_admin as examples_routes
+from .routes import market_admin as market_routes
 from .routes import listing_admin as listing_routes
 from .routes import auth as auth_routes
 from .routes import pipeline_admin as pipeline_admin_routes
@@ -427,6 +428,7 @@ app.include_router(worker_routes.router)
 app.include_router(admin_routes.router)
 # The teaching round's Examples page, the owner's side and the worker's (v346).
 app.include_router(examples_routes.router)
+app.include_router(market_routes.router)
 # Pipeline: admin UI under /admin/pipeline (session auth), machine API under
 # /api/pipeline (worker-node bearer token). Deliberately separate routers so a
 # leaked node token can never reach admin functionality.

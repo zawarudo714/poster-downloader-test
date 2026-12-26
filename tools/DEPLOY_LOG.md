@@ -15,6 +15,7 @@ cost far more to read, answer a different question, and on a mounted working
 copy `git status` cannot refresh its index — it reports stale answers with
 no warning.
 
+- **2026-12-25 16:37** · `[178.105.34.144]` · `bbee772f` · v348 · v348: Diagnostics no longer calls quotes waiting to be drawn again lost work
 - **2026-12-25 15:10** · `[178.105.34.144]` · `cbf605ff` · v347 · v347: scrap-and-start-again job for quote posters (not run yet); a fixed text no longer redraws a live quote
 - **2026-12-23 11:58** · `[178.105.34.144]` · `d73bf6e0` · v346 · v346: teaching round (FINE, KEEP and replaced pictures) and the Examples page, hidden from the worker until SHOW; the top bar fits a phone again
 - **2026-12-18 09:02** · `[178.105.34.144]` · `220e57f0` · v345 · v345: a quote that comes back from its re-render with a removed look is dropped, never put back on the approve page
@@ -44,4 +45,3 @@ no warning.
 - **2026-12-08 16:22** · `[178.105.34.144]` · `5216aea0` · v321 · v321: uploader signs in again when FAA signs it out mid-run (node 1.38.0); a working upload batch is no longer marked stale or released by RELEASE ALL STALE; a stopped run's leftover uploads go back to the queue at the node's next ask
 - **2026-12-08 13:20** · `[178.105.34.144]` · `56fea192` · v320 · v320: one-click project buttons in the top bar (TR Travel Locations, QU Quote Posters), current one filled
 - **2026-12-08 13:11** · `[178.105.34.144]` · `c4c4744a` · v319 · v319: sales start date per account (earnings); listing check for one account or all; listing check start count no longer doubled
-- **2026-12-08 12:48** · `[178.105.34.144]` · `6414d7c2` · v318 · v318: daily upload run per project (start time, hours, new 'fixed hours'); quotes can run 10:00-22:00 with approved posters going out at once; two node tests repaired

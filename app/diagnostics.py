@@ -2650,6 +2650,26 @@ def check_kept_pictures_reach_painting(db: Session, scope: Scope) -> CheckResult
     )
 
 
+def check_sales_page_is_saved(db: Session, scope: Scope) -> CheckResult:
+    """
+    INVARIANT: while the owner has the sales page being saved (v349,
+    app/market.py), a save worked within the last 9 hours. A month of data
+    with silent holes in it would answer his question wrongly.
+    """
+    from .market import trouble
+    why = trouble()
+    return _result(
+        "sales_page_is_saved",
+        "FineArtAmerica's sales page is not being saved" if why
+        else "FineArtAmerica's sales page is being saved, or saving is off",
+        "The What sells page saves FineArtAmerica's recently sold prints "
+        "every four hours. When this says it is not working, the days "
+        "missed cannot be fetched later. Tell me what it says.",
+        "warn" if why else "ok",
+        [Finding("What sells", why, "/admin/market")] if why else [],
+    )
+
+
 def check_nothing_queued_without_a_look(db: Session, scope: Scope) -> CheckResult:
     """
     INVARIANT: a worker's picture waiting to be painted carries the owner's
@@ -4340,6 +4360,7 @@ CHECKS: list[Callable[[Session, "Scope"], CheckResult]] = [
     check_admin_picks_reach_painting,
     check_own_picks_painted_while_step1_off,
     check_kept_pictures_reach_painting,
+    check_sales_page_is_saved,
     check_nothing_queued_without_a_look,
     check_withdrawn_pictures_hold_no_waiting_painting,
     check_pictures_have_a_measured_size,

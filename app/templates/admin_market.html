@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}What sells · Admin{% endblock %}
+
+{% block content %}
+<div class="mk-page">
+  <section class="panel">
+    <div class="panel-head"><span>WHAT SELLS ON FINEARTAMERICA</span></div>
+    <div class="panel-body">
+      <p><strong id="mk-state">…</strong></p>
+      <p class="muted" id="mk-totals"></p>
+      <button type="button" class="btn" id="mk-switch" hidden></button>
+      <span class="muted" id="mk-msg"></span>
+      <p class="muted small">Saved from <a href="https://fineartamerica.com/recentprintsales.html" target="_blank"
+        rel="noopener">FineArtAmerica's recently sold prints</a>, at <span id="mk-hours"></span>. A sale that is still
+        listed at the next save is counted once.</p>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>DAY</th><th>SAVES THAT WORKED</th><th>NEW SALES</th><th></th></tr></thead>
+          <tbody id="mk-days"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+  <section class="panel" id="mk-day" hidden>
+    <div class="panel-head"><span id="mk-day-title"></span></div>
+    <div class="panel-body">
+      <div class="mk-grid" id="mk-sales"></div>
+      <button type="button" class="btn btn-ghost" id="mk-more" hidden>SHOW MORE</button>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/market.js?v={{ app_version }}"></script>
+{% endblock %}

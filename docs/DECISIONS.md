@@ -5,6 +5,10 @@ A replaced decision stays here, marked SUPERSEDED, never deleted.
 Older decisions are tagged `DECIDED <date>` where they apply (in the docs and
 in `AUDIT.md`); search for `DECIDED` to find them.
 
+- 2026-12-26 · FineArtAmerica's recently sold prints are saved for 30 days, to choose the next niche (v349). The owner asked
+  for 3 refreshes at midnight; built as 6 saves a day (every 4 hours, midnight included), because a refresh only shuffles
+  the same sales (measured). Pictures follow one every 15 s. When the 30 days end, read `sales.jsonl` with him; anything
+  owned by somebody (films, people, brands) is left out of the niche list · `app/market.py`, `docs/facts/FAA_BEHAVIOUR.md`.
 - 2026-12-25 · Every quote poster not on the shop is scrapped and drawn again with the engine of 2026-12-25 (v347); what is on
   the shop keeps its design · owner: "The new engine is approved, do the restart" · `render/README.md`, "Start again"; the
   count he agrees to is recorded in `quote_engine/DECISIONS.md`.

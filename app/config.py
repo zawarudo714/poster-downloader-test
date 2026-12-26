@@ -14,7 +14,7 @@ from pathlib import Path
 # Bumped on every deploy. Templates append `?v={APP_VERSION}` to every
 # <script> and <link rel="stylesheet"> URL, so deploys force browsers to
 # refetch JS/CSS automatically — no Ctrl+Shift+R needed by users.
-APP_VERSION = "348"
+APP_VERSION = "349"
 
 
 # ── Paths ────────────────────────────────────────────────────────────────────
@@ -37,6 +37,11 @@ REJECTED_DIR = Path(os.environ.get("REJECTED_DIR",
 # app/teaching.py). Beside the workspace for the same reason.
 EXAMPLES_DIR = Path(os.environ.get("EXAMPLES_DIR",
                                    WORKSPACE_DIR.parent / "example_searches")).resolve()
+
+# FineArtAmerica's recently sold prints, saved several times a day (v349,
+# app/market.py). Beside the workspace for the same reason.
+MARKET_DIR = Path(os.environ.get("MARKET_DIR",
+                                 WORKSPACE_DIR.parent / "market_sales")).resolve()
 
 # Database
 DATABASE_URL = os.environ.get("DATABASE_URL", f"sqlite:///{BASE_DIR / 'poster.db'}")

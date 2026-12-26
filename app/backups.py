@@ -328,6 +328,15 @@ def _scheduler_loop():
             except Exception:
                 log.exception("Quote import failed")
 
+            # ── What sells on FineArtAmerica ─────────────────────────────
+            # Only begins a save when one is due; the save runs in its own
+            # thread (app/market.py).
+            try:
+                from .market import tick
+                tick()
+            except Exception:
+                log.exception("Saving the sales page could not start")
+
             # ── Is image generation still running? ───────────────────────
             # Wrapped in its own try so a failure here can never stop the
             # backups. Losing a day's backup to a watchdog would be a poor

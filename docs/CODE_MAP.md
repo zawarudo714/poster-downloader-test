@@ -44,6 +44,9 @@ app/
   teaching.py          The teaching round (v346): which checked pictures go on
                        the Examples page, who may see it, and saving Brave's
                        pictures of each place. Screens: examples_admin.py.
+  market.py            What sells (v349): saves FineArtAmerica's recently sold
+                       prints six times a day for 30 days, in files beside the
+                       workspace (market_sales). Screen: market_admin.py.
   gpt_worker.py        Image generation, on THIS server. Started only if a
                        project declares processor='gpt'. Step 1 (painting)
                        and step 2 (the flatten, v266), one at a time.

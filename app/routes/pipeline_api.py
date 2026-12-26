@@ -43,6 +43,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy.orm import Session
 
 from .. import pipeline as P
+from .. import upload_pace
 from ..audit import log as log_activity
 from ..config import WORKSPACE_DIR
 from ..db import get_db
@@ -426,8 +427,9 @@ def upload_report(
             db, tracking_id=int(tracking_id), node=node.name,
             remote_id=payload.get("remote_id"),
         )
+        pace = _pace_after(db, int(tracking_id))
         db.commit()
-        return JSONResponse({"ok": True})
+        return JSONResponse({"ok": True, **pace})
 
     P.report_upload_failure(
         db, tracking_id=int(tracking_id), node=node.name,
@@ -440,8 +442,34 @@ def upload_report(
         # getting a new policy it was never tested against.
         pause_immediate=bool(payload.get("pause_immediate", True)),
     )
+    pace = _pace_after(db, int(tracking_id))
     db.commit()
-    return JSONResponse({"ok": True, "recorded": "failure"})
+    return JSONResponse({"ok": True, "recorded": "failure", **pace})
+
+
+def _pace_after(db: Session, tracking_id: int) -> dict:
+    """How long the node waits before its next design, for an account whose
+    uploads are spread out (app/upload_pace.py). {} for every other one."""
+    tracking = db.query(UploadTracking).filter_by(id=tracking_id).first()
+    account = db.get(UploadAccount, tracking.account_id) if tracking else None
+    return upload_pace.after_attempt(db, account) if account is not None else {}
+
+
+@router.post("/upload/go")
+def upload_go(
+    payload: dict = Body(...),
+    node: WorkerNode = Depends(require_node),
+    db: Session = Depends(get_db),
+):
+    """May this design still go up? Asked after a wait (upload_pace.may_go)."""
+    _require_capability(node, "upload")
+    tracking = db.query(UploadTracking).filter_by(
+        id=int(payload.get("tracking_id") or 0)).first()
+    if tracking is None:
+        raise HTTPException(404, "Tracking row not found.")
+    answer = upload_pace.may_go(db, tracking, node=node.name)
+    db.commit()
+    return JSONResponse({"ok": True, **answer})
 
 
 @router.post("/upload/quota")
@@ -478,7 +506,8 @@ def upload_quota(
             if run["on"]:
                 if run["opens_now"]:
                     account.run_opened_at = datetime.utcnow()
-                elif not run["open"]:
+                    account.upload_next_at = None
+                elif not run["open"] or upload_pace.is_waiting(db, account):
                     quota = dict(quota, remaining=0)
         out.append({
             "account_id": account.id,

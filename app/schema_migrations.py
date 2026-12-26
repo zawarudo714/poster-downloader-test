@@ -242,6 +242,10 @@ NEW_COLUMNS: list[tuple[str, str, str]] = [
     # LISTING CHECK FOR ONE ACCOUNT (2026-12-08). NULL = every account, which
     # is what every sweep so far was.
     ("listing_sweeps",   "account_id",     "INTEGER"),
+    # UPLOADS SPREAD OVER THE RUN (2026-12-26). NULL on every existing row is
+    # the truth: nothing was waiting and no try was in hand.
+    ("upload_accounts",  "upload_next_at", "DATETIME"),
+    ("upload_tracking",  "attempt_started_at", "DATETIME"),
 ]
 
 # ════════════════════════════════════════════════════════════════════════════

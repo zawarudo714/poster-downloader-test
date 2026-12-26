@@ -5,6 +5,16 @@ A replaced decision stays here, marked SUPERSEDED, never deleted.
 Older decisions are tagged `DECIDED <date>` where they apply (in the docs and
 in `AUDIT.md`); search for `DECIDED` to find them.
 
+- 2026-12-26 · TRAVEL UPLOADS SPREAD OVER THE NIGHT (v351, node 1.42.0): the run starts at a random minute from 01:00 to
+  03:00 and ends 5 to 6 hours later, never past 09:00, with a random wait after each design (100 designs: 0 to about 5
+  minutes; never over 30, so a few designs finish early). Quotes unchanged. Why: a test of whether FineArtAmerica's button /
+  form error follows short waits, so every try is kept with its real wait in `upload_attempts` · owner: "start anytime
+  between 1 to 3 ... max is 6 hours from then", "it has to finish no less than 8 and no more than 9", "The random part is so
+  I test faa error". The browser stays open through the waits: MEASURED, the node signs in every time it opens Chrome (all
+  101 earnings reads), so one design per Chrome would be about 100 sign-ins a night. A queued job or PAUSE ends the batch
+  early. Settings (travel only): `upload_run_at` 01:00, `upload_run_spread_min` 120, `upload_run_window_hours` 6,
+  `upload_pace_enabled` on · `app/upload_pace.py`, `tools/test_upload_pace.py`. Replaces the 03:00 start of 2026-12-04 for travel.
+  A new vintage account later: 19:00 to 00:30 fits beside both (talked over, not decided).
 - 2026-12-26 · FineArtAmerica's recently sold prints are saved for 30 days, to choose the next niche (v349). The owner asked
   for 3 refreshes at midnight; built as 6 saves a day (every 4 hours, midnight included), because a refresh only shuffles
   the same sales (measured). Pictures follow one every 15 s. When the 30 days end, read `sales.jsonl` with him; anything
@@ -118,7 +128,7 @@ in `AUDIT.md`); search for `DECIDED` to find them.
   use it", "hold and drag") · `app/title_rename.py`,
   `app/static/js/image_zoom.js`, `tools/test_title_rename.py`
 
-- 2026-12-04 · ONE DAILY UPLOAD RUN (built v308): new uploads are handed out
+- 2026-12-04 · ONE DAILY UPLOAD RUN (built v308; travel's 03:00 start SUPERSEDED 2026-12-26, see the top): new uploads are handed out
   only in a window that opens at 03:00 Nairobi (`upload_run_at`) on the
   node's first ask and stays open 6 hours (`upload_run_window_hours`); if the
   node is off at 03:00 the window opens when it comes back. Inside it, runs

@@ -58,7 +58,7 @@ from app.models import (                                             # noqa: E40
     AIBatch, AIBatchItem, AIUsage, ActivityLog, ChatMessage, ChatReadState, ExampleEntry, ExampleRound, ImportJob, LedgerEntry,
     ListingSweep, MarketplaceSnapshot, MasterTitle, PaymentRun, PipelineJob,
     ProcessedImage, Revision, SavedPoster, SearchCache, TitleAlias,
-    UploadTracking, User,
+    UploadAttempt, UploadTracking, User,
 )
 
 # ── EVERY table is either WIPED below or NAMED here, with its reason. ──────
@@ -192,6 +192,7 @@ def reset(db, *, wipe_titles: bool, dry_run: bool) -> None:
         # The teaching round points at pictures this reset deletes (v346).
         ("example entries",  ExampleEntry),
         ("example rounds",   ExampleRound),
+        ("upload attempts",  UploadAttempt),
         ("upload tracking",  UploadTracking),
         # Batches at OpenAI describe paintings this reset deletes (v266).
         # Spend rows go WITH the batches: they are keyed by batch id and

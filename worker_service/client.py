@@ -169,6 +169,10 @@ class PipelineClient:
         return self.post("/upload/report",
                          {"ok": True, "tracking_id": tracking_id, "remote_id": remote_id})
 
+    def upload_go(self, tracking_id: int) -> dict:
+        """May this design still go up? Asked after a wait: {go, stop}."""
+        return self.post("/upload/go", {"tracking_id": tracking_id})
+
     def report_upload_failure(self, *, tracking_id: int, error: str,
                               screenshot: Optional[str] = None,
                               pause_minutes: int = 0,

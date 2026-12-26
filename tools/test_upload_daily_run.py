@@ -32,6 +32,9 @@ from app import models as M, pipeline as P
 from app.timeutil import local_now
 
 init_db()
+# The evening earnings pause (22:00 to midnight) reads the real clock, so this
+# test failed when run then (found 2026-12-26). It is not what is tested here.
+P.quiet_window_state = lambda db: {"blocking": False, "reason": ""}
 from app.schema_migrations import migrate_schema; migrate_schema()
 db = SessionLocal()
 for c in P.sync_projects(db): pass

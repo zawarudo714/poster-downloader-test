@@ -99,8 +99,9 @@ ok(banned.id not in got, "a picture marked UNUSABLE is never handed out for uplo
 db.refresh(bad_sp)
 ok(bad_sp.pipeline_status == "unusable", "and it stays unusable")
 
-src = inspect.getsource(P.claim_upload_batch)
-ok('SavedPoster.pipeline_status != "unusable"' in src, "the unusable rule is in the shipped claim")
+src = inspect.getsource(P._uploadable)
+ok('SavedPoster.pipeline_status != "unusable"' in src
+   and "_uploadable(" in inspect.getsource(P.claim_upload_batch), "the unusable rule is in the shipped claim")
 
 # ── THE NODE KEEPS A RECEIPT IT COULD NOT SEND ────────────────────────────
 from worker_service import uploader as U
@@ -177,12 +178,12 @@ ns["retry_uploads"](db, [live2.id]); db.commit(); db.refresh(live2)
 ok(live2.status == "pending", "without the rule RETRY requeues a live picture (so the check can fail)")
 
 print("\n  sabotage — the claim without the unusable rule")
-csrc = inspect.getsource(P.claim_upload_batch)
-rule = ('                      or_(SavedPoster.pipeline_status.is_(None),\n'
-        '                          SavedPoster.pipeline_status != "unusable"),\n')
+csrc = inspect.getsource(P._uploadable)
+rule = ('        or_(SavedPoster.pipeline_status.is_(None),\n'
+        '            SavedPoster.pipeline_status != "unusable"),\n')
 ok(rule in csrc, "the rule line is where the sabotage expects it")
 ns = dict(P.__dict__)
-exec(csrc.replace(rule, ""), ns)
+exec(csrc.replace(rule, "") + "\n\n" + inspect.getsource(P.claim_upload_batch), ns)
 banned.status = "pending"; bad_sp.pipeline_status = "unusable"; db.commit()
 claim = ns["claim_upload_batch"](db, node="n", project_id=proj.id, limit=10)
 db.rollback()

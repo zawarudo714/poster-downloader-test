@@ -1209,6 +1209,9 @@ class UploadStage:
         self.log = log
         self.temp_dir = Path(config.get("temp_dir") or "C:/faa/temp")
         self.receipts_file = Path(__file__).resolve().parent / "unsent_receipts.json"
+        # The server's last answer about the next design: {paced, wait_s,
+        # stop} for an account whose uploads are spread out, else {}.
+        self._pace: dict = {}
 
     # ── RECEIPTS FOR PICTURES THAT ARE ALREADY LIVE (v287) ────────────────
     #
@@ -1230,10 +1233,40 @@ class UploadStage:
         elif self.receipts_file.exists():
             self.receipts_file.unlink()
 
+    # ── RANDOM WAITS BETWEEN DESIGNS (1.42.0, owner 2026-12-26) ───────────
+    #
+    # The SERVER works out each wait (app/upload_pace.py); this only waits,
+    # with the browser left open: every new Chrome signs in again, so closing
+    # it between designs would mean about 100 sign-ins a night.
+    def _may_go(self, uploader, item: dict) -> str:
+        """Wait as told, then ask about the next design:
+        "go", "skip" (this picture was taken back) or "stop" (end the batch;
+        the server puts what is left back in the queue)."""
+        stop, wait = self._pace.get("stop"), float(self._pace.get("wait_s") or 0)
+        if not stop:
+            if wait >= 1:
+                uploader.emit(f"  waiting {int(wait // 60)}m {int(wait % 60):02d}s "
+                              "before the next design")
+            time.sleep(wait)
+            for again in (15, 60, None):
+                try:
+                    answer = self.client.upload_go(item["tracking_id"])
+                    break
+                except Exception as e:      # noqa: BLE001
+                    self.log(f"Could not ask about the next design: {e}", level="error")
+                    if again is None:
+                        return "stop"
+                    time.sleep(again)
+            stop = answer.get("stop")
+            if not stop:
+                return "go" if answer.get("go") else "skip"
+        uploader.emit(f"  Ending this batch: {stop}. The rest stays in the queue.")
+        return "stop"
+
     def _send_receipt(self, tracking_id: int, waits=(5, 20, 60)) -> bool:
         for wait in (*waits, None):
             try:
-                self.client.report_uploaded(tracking_id=tracking_id)
+                self._pace = self.client.report_uploaded(tracking_id=tracking_id) or {}
                 return True
             except Exception as e:          # noqa: BLE001
                 self.log(f"Upload receipt {tracking_id} not taken: {e}", level="error")
@@ -1377,6 +1410,8 @@ class UploadStage:
         )
 
         uploaded = failed = in_a_row = 0
+        paced = bool(claim.get("pace"))
+        self._pace = {}
         gap = float(account["timings"].get("between_images", 3))
 
         try:
@@ -1441,6 +1476,14 @@ class UploadStage:
                         "colours taking turns and each quote's two colours apart")
                     break
                 item = pending.pop(k)
+                if paced and index > 0:
+                    turn = self._may_go(uploader, item)
+                    if turn == "stop":
+                        break
+                    if turn == "skip":
+                        uploader.emit(f"  {item['remote_title']}: no longer approved, skipped")
+                        self._pace = {}         # its wait is already done
+                        continue
                 # Counts as a failure until it is live (the `else` below).
                 spot = {"master_id": item.get("master_id"),
                         "variant": item.get("variant"), "live": False}
@@ -1461,12 +1504,12 @@ class UploadStage:
                     in_a_row += 1
                     shot = uploader.capture_evidence(f"fail_{item['tracking_id']}")
                     uploader.emit(f"  ✗ {e}", level="error")
-                    self.client.report_upload_failure(
+                    self._pace = self.client.report_upload_failure(
                         tracking_id=item["tracking_id"], error=str(e),
                         screenshot=shot, pause_minutes=e.pause_minutes,
                         pause_reason=e.pause_reason,
                         pause_immediate=e.pause_immediate,
-                    )
+                    ) or {}
                     if e.fatal:
                         uploader.emit(
                             "Stopping this run — the problem affects the whole account.",
@@ -1484,10 +1527,10 @@ class UploadStage:
                     in_a_row += 1
                     shot = uploader.capture_evidence(f"fail_{item['tracking_id']}")
                     uploader.emit(f"  ✗ unexpected: {e}", level="error")
-                    self.client.report_upload_failure(
+                    self._pace = self.client.report_upload_failure(
                         tracking_id=item["tracking_id"],
                         error=f"{type(e).__name__}: {e}", screenshot=shot,
-                    )
+                    ) or {}
                     if in_a_row >= STOP_AFTER_FAILURES_IN_A_ROW:
                         uploader.emit(
                             f"Stopping this run — {in_a_row} failures in a row.",
@@ -1510,9 +1553,9 @@ class UploadStage:
                             level="error")
                         break
 
-                # A human-ish gap between images. Cheap insurance against rate
-                # heuristics, and irrelevant to an unattended box.
-                if pending and gap > 0:
+                # A short pause between images, so pages can settle. An account
+                # whose uploads are spread out waits in _may_go instead.
+                if pending and gap > 0 and not paced:
                     time.sleep(gap)
 
         finally:

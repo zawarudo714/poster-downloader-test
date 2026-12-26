@@ -1015,6 +1015,9 @@ class UploadAccount(Base):
     # the first time the node asked for it on or after `upload_run_at`.
     # `pipeline.upload_run_state` reads it; nothing else writes it.
     run_opened_at     = Column(DateTime, nullable=True)
+    # UPLOADS SPREAD OVER THE RUN (2026-12-26, app/upload_pace.py): nothing
+    # new goes up before this. Set after every try; NULL = no wait.
+    upload_next_at    = Column(DateTime, nullable=True)
 
     # ── The name the MARKETPLACE prints on the listing ──────────────────
     # Not the account name, not the login, and NOT derivable from
@@ -1354,6 +1357,9 @@ class UploadTracking(Base):
     # When the last attempt failed (v308): with the daily run on, a failed
     # upload waits `upload_retry_after_min` before it is tried again.
     failed_at          = Column(DateTime, nullable=True)
+    # When the try in hand began (2026-12-26, app/upload_pace.py). Only set
+    # for uploads that are spread out; cleared when the try is reported.
+    attempt_started_at = Column(DateTime, nullable=True)
     removed_at         = Column(DateTime, nullable=True)
     removed_reason     = Column(Text, nullable=True)
     # SET WHEN A DELETED LISTING IS SENT BACK UP (v289, pipeline.relist_listing).
@@ -1416,6 +1422,31 @@ class UploadTracking(Base):
         Index("ix_upload_account_day", "account_id", "uploaded_at"),
         Index("ix_upload_status_site", "status", "target_site"),
     )
+
+
+class UploadAttempt(Base):
+    """
+    One line per upload try, worked or failed (2026-12-26). `upload_tracking`
+    keeps only the last error and drops it when a retry works, so it cannot
+    answer "do short waits fail more?". Written by upload_pace.record_attempt.
+    """
+    __tablename__ = "upload_attempts"
+
+    id          = Column(Integer, primary_key=True)
+    # Plain numbers, not foreign keys: a record of what happened must never
+    # stop its upload row from being deleted.
+    tracking_id = Column(Integer, nullable=False, index=True)
+    account_id  = Column(Integer, nullable=False)
+    project_id  = Column(Integer, nullable=True)
+    at          = Column(DateTime, nullable=False, default=datetime.utcnow)
+    ok          = Column(Integer, nullable=False, default=0)
+    error       = Column(Text, nullable=True)
+    # Seconds since the account's last try in the same run, and seconds the
+    # try itself took. NULL = not measured.
+    wait_s      = Column(Float, nullable=True)
+    took_s      = Column(Float, nullable=True)
+
+    __table_args__ = (Index("ix_upload_attempts_account_at", "account_id", "at"),)
 
 
 class PipelineJob(Base):

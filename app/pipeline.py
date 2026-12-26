@@ -732,6 +732,14 @@ DEFAULTS: dict[str, Any] = {
     # at once, nothing after it, and a late start does not move the end
     # (quotes: 10:00-22:00). Off = travel's catch-up rule above.
     "upload_run_fixed":        False,
+    # PER PROJECT (owner, 2026-12-26, travel): the run starts at a random
+    # minute from `upload_run_at` to this many minutes later, a new one each
+    # day. The run then also never lasts past the latest start plus the hours
+    # above (01:00 + 120 min + 6 h = 09:00). 0 = exactly at `upload_run_at`.
+    "upload_run_spread_min":   0,
+    # PER PROJECT (same day): random waits between designs, so the run fills
+    # its hours and ends about 30 minutes before it closes. app/upload_pace.py
+    "upload_pace_enabled":     False,
 
     # WHERE OUR OWN TRADING STARTS on the marketplace, as YYYY-MM-DD.
     #
@@ -3684,8 +3692,13 @@ def upload_run_state(db: Session, account: UploadAccount, *,
         opened_at   when this period's window opened (UTC), or None
         closes_at   when it closes (UTC), or None
         next_at     the next period's start (UTC)
+
+    A RANDOM START (`upload_run_spread_min`, 2026-12-26): the day's start
+    moves to its own random minute, and the run never lasts past the latest
+    possible start plus its hours, however late the node came back.
     """
-    from .timeutil import to_local, utc_start_of_local_day
+    from .timeutil import fmt_local, to_local, utc_start_of_local_day
+    from .upload_pace import start_offset_min
 
     now = now or datetime.utcnow()
     out = {"on": False, "at": "", "open": True, "opens_now": False,
@@ -3712,10 +3725,29 @@ def upload_run_state(db: Session, account: UploadAccount, *,
     day = local.date()
     if (local.hour, local.minute) < at:
         day = day - timedelta(days=1)
-    period_start = utc_start_of_local_day(day) + timedelta(hours=at[0], minutes=at[1])
+    try:
+        spread = max(0.0, float(get_setting(db, "upload_run_spread_min", project=proj) or 0))
+    except (TypeError, ValueError):
+        spread = 0.0
 
-    out.update(on=True, at=f"{at[0]:02d}:{at[1]:02d}",
-               next_at=period_start + timedelta(days=1))
+    def start_on(d) -> datetime:
+        return (utc_start_of_local_day(d) + timedelta(hours=at[0], minutes=at[1])
+                + timedelta(minutes=start_offset_min(account.id, d, spread)))
+
+    period_start = start_on(day)
+    next_start = period_start if now < period_start else start_on(day + timedelta(days=1))
+    out.update(on=True, next_at=next_start,
+               at=fmt_local(next_start, "%H:%M") if spread else f"{at[0]:02d}:{at[1]:02d}")
+    if now < period_start:              # today's random minute has not come yet
+        out["open"] = False
+        return out
+    latest_end = None
+    if spread:
+        latest_end = (utc_start_of_local_day(day)
+                      + timedelta(hours=at[0] + hours, minutes=at[1] + spread))
+        if now >= latest_end:
+            out.update(open=False, closes_at=latest_end)
+            return out
     opened = account.run_opened_at
     if fixed:
         # Exactly start..start+hours, whenever the node first asks. opens_now
@@ -3729,6 +3761,8 @@ def upload_run_state(db: Session, account: UploadAccount, *,
         out.update(open=True, opens_now=True)
         return out
     closes = opened + timedelta(hours=hours)
+    if latest_end is not None:
+        closes = min(closes, latest_end)
     out.update(opened_at=opened, closes_at=closes, open=now < closes)
     return out
 
@@ -4281,6 +4315,67 @@ def release_guard_open(db: Session, account_id: int, project: Project) -> bool:
     return waiting == 0 or waiting >= minimum
 
 
+def _uploadable(account_id: int, project_id: int, max_attempts: int,
+                statuses: tuple[str, ...]) -> list:
+    """
+    The conditions an upload row must meet to go up, for a query that joins
+    SavedPoster and ProcessedImage. ONE definition: the claim hands these out
+    and `uploads_left_in_run` counts them.
+    """
+    return [
+        UploadTracking.account_id == account_id,
+        # The project chosen for THIS turn — not the account's old single
+        # project_id, which no longer means anything now that one account
+        # serves several.
+        #
+        # This filter is what keeps a batch single-project, and it must stay:
+        # the settings sent with the batch are this project's, so a row from
+        # another project would be listed under the wrong title template.
+        UploadTracking.project_id == project_id,
+        UploadTracking.status.in_(statuses),
+        UploadTracking.attempts < max_attempts,
+        SavedPoster.deleted_at.is_(None),
+        # UNUSABLE MEANS NOT LISTED (v287). Marking a poster unusable changes
+        # the poster, not its approved picture, so a row already queued still
+        # uploaded — and the claim then overwrote "unusable" with "uploading".
+        or_(SavedPoster.pipeline_status.is_(None),
+            SavedPoster.pipeline_status != "unusable"),
+        # ONLY THE PICTURE THE OWNER LET GO (v266). A row is created when a
+        # picture is approved, and it used to be trusted from then on — so
+        # when step 2 took an approved painting back to be flattened, its
+        # queued row would still have uploaded the painting. The picture a
+        # row points at must be the CURRENT one and must not be waiting on
+        # anybody: approved, or made with no review gate at all (NULL).
+        ProcessedImage.is_current == 1,
+        or_(ProcessedImage.review_status.is_(None),
+            ProcessedImage.review_status == "approved"),
+        # A QUOTE GOES UP AS A WHOLE W/B PAIR (release guard, 2026-12-07):
+        # its other colour must be approved too. Travel posters have no
+        # variant and pass unchanged.
+        _pair_released(),
+    ]
+
+
+def uploads_left_in_run(db: Session, account: UploadAccount, project: Project,
+                        closes_at: datetime) -> int:
+    """
+    How many designs still want to go up before this run closes: queued, in
+    the node's hands, and failed ones whose retry still fits.
+    """
+    max_attempts = int(get_setting(db, "upload_max_attempts", project=project))
+    wait_min = float(get_setting(db, "upload_retry_after_min") or 0)
+    return (db.query(func.count(UploadTracking.id))
+              .join(SavedPoster, UploadTracking.saved_poster_id == SavedPoster.id)
+              .join(ProcessedImage, UploadTracking.processed_image_id == ProcessedImage.id)
+              .filter(*_uploadable(account.id, project.id, max_attempts,
+                                   ("pending", "failed", "uploading")),
+                      or_(UploadTracking.status != "failed",
+                          UploadTracking.failed_at.is_(None),
+                          UploadTracking.failed_at
+                              <= closes_at - timedelta(minutes=wait_min)))
+              .scalar() or 0)
+
+
 def claim_upload_batch(
     db: Session, *, node: str, account_id: Optional[int] = None,
     limit: Optional[int] = None, project_id: Optional[int] = None,
@@ -4294,6 +4389,7 @@ def claim_upload_batch(
     holds no local config of its own.
     """
     from .quotes import PAIR_GAP, alternate_colours, recent_on_account
+    from . import upload_pace
     reap_stale_claims(db)
     # Before anything else, and whether or not a batch is handed out: the
     # node is asking, so its last run is over (see release_node_leftovers).
@@ -4338,8 +4434,13 @@ def claim_upload_batch(
         if run["on"]:
             if run["opens_now"]:
                 account.run_opened_at = datetime.utcnow()
+                account.upload_next_at = None
             elif not run["open"]:
                 continue
+        # The random wait after the last design (2026-12-26). It is kept on
+        # the account so that a new batch cannot skip it.
+        if upload_pace.is_waiting(db, account):
+            continue
 
         quota = account_quota(db, account)
         if quota["remaining"] <= 0:
@@ -4422,44 +4523,11 @@ def claim_upload_batch(
               .join(SavedPoster, UploadTracking.saved_poster_id == SavedPoster.id)
               .join(MasterTitle, SavedPoster.master_title_id == MasterTitle.id)
               .join(ProcessedImage, UploadTracking.processed_image_id == ProcessedImage.id)
-              .filter(UploadTracking.account_id == account.id,
-                      # The project chosen for THIS turn — not the account's
-                      # old single project_id, which no longer means
-                      # anything now that one account serves several.
-                      #
-                      # This filter is what keeps a batch single-project,
-                      # and it must stay: the settings sent with the batch
-                      # are this project's, so a row from another project
-                      # would be listed under the wrong title template.
-                      UploadTracking.project_id == project.id,
-                      UploadTracking.status.in_(("pending", "failed")),
-                      UploadTracking.attempts < max_attempts,
+              .filter(*_uploadable(account.id, project.id, max_attempts,
+                                   ("pending", "failed")),
                       # With the daily run on, a failure waits before its
                       # retry (owner: "wait an hour then retry those").
-                      retry_ready,
-                      SavedPoster.deleted_at.is_(None),
-                      # UNUSABLE MEANS NOT LISTED (v287). Marking a poster
-                      # unusable changes the poster, not its approved
-                      # picture, so a row already queued still uploaded —
-                      # and the claim then overwrote "unusable" with
-                      # "uploading".
-                      or_(SavedPoster.pipeline_status.is_(None),
-                          SavedPoster.pipeline_status != "unusable"),
-                      # ONLY THE PICTURE THE OWNER LET GO (v266). A row is
-                      # created when a picture is approved, and it used to be
-                      # trusted from then on — so when step 2 took an
-                      # approved painting back to be flattened, its queued
-                      # row would still have uploaded the painting. The
-                      # picture a row points at must be the CURRENT one and
-                      # must not be waiting on anybody: approved, or made
-                      # with no review gate at all (NULL).
-                      ProcessedImage.is_current == 1,
-                      or_(ProcessedImage.review_status.is_(None),
-                          ProcessedImage.review_status == "approved"),
-                      # A QUOTE GOES UP AS A WHOLE W/B PAIR (release guard,
-                      # 2026-12-07): its other colour must be approved too.
-                      # Travel posters have no variant and pass unchanged.
-                      _pair_released())
+                      retry_ready)
               # THE DELETED LISTINGS GO BACK UP FIRST (owner, 2026-11-01):
               # a relisted row (relist_listing) before everything else, then
               # the usual oldest-saved order within each group. Without it
@@ -4538,8 +4606,16 @@ def claim_upload_batch(
             recompute_title_status(db, title)
 
         account.last_run_at = now
+        paced = upload_pace.paced_run(db, account) is not None
+        if paced and items:
+            # The first design goes up at once; the node asks before each of
+            # the others (upload_pace.may_go), which starts their clock.
+            first = items[0]["tracking_id"]
+            next(r[0] for r in rows if r[0].id == first).attempt_started_at = now
 
         return {
+            # True: the node asks before each design and waits as told.
+            "pace": paced,
             "account": account_payload(db, account, include_secret=True,
                                        project=project),
             "settings": upload_settings_payload(db, project=project),
@@ -4568,6 +4644,10 @@ def report_uploaded(
     # so a node that reports the same success twice cannot advance the re-send
     # counter twice. See the counter increment near the end of this function.
     was_uploaded = tracking.status == "uploaded"
+
+    if not was_uploaded:
+        from .upload_pace import record_attempt
+        record_attempt(db, tracking, ok=True)
 
     tracking.status = "uploaded"
     tracking.uploaded_at = datetime.utcnow()
@@ -4686,6 +4766,9 @@ def report_upload_failure(
     # The node no longer does that; this refuses it whoever asks.
     if tracking.status == "uploaded":
         return
+
+    from .upload_pace import record_attempt
+    record_attempt(db, tracking, ok=False, error=error)
 
     tracking.status = "failed"
     tracking.attempts = (tracking.attempts or 0) + 1

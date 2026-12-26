@@ -90,5 +90,8 @@ about an ordinary member's limit; a brand account's rules are unknown (`LEAD`).
 - About 194 sales. The page says "250 randomly selected ... within the past 24 hours", but a refresh shuffles the ORDER,
   not the sales: five loads over nine minutes gave 194 and then only 4 new ones, and the oldest was 11 hours old.
 - Every sale has title, artist, product, town and "N Hours Ago", in the page's plain HTML.
-- `render.fineartamerica.com` (the pictures) answered 403 after 59 pictures at about 3 a second. The site's own rule for
-  us: one every 15 seconds, and an hour's wait after any refusal.
+- `render.fineartamerica.com` DRAWS the framed previews on that page. A preview it already holds is served to anyone; a
+  new one was refused (403) to our server every time, and to the owner's PC after about 56 in half a minute. Do not try
+  to get around it. `images.fineartamerica.com` holds the plain artwork and answered our server 23 of 23, one every 4 s.
+  Its address follows from the preview's (`market.artwork_url`); a listing page names it as `og:image`.
+- Our own rule: one picture every 15 seconds, and an hour's wait after any refusal.

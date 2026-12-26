@@ -52,10 +52,9 @@ RETRY_AFTER = timedelta(minutes=10)
 # Fewer than this means FineArtAmerica changed the page, not a quiet day
 # (194 on Christmas night). Reported as a failure; the page itself is kept.
 FEWEST_SALES = 40
-# MEASURED 2026-12-26: at 3 pictures a second FineArtAmerica's picture server
-# answered 403 after 59 of them. So the pictures trickle in behind the sales:
-# 15 s apart is 5,760 a day, several times what a day of sales needs. A
-# refusal is their "slow down" and is obeyed for an hour, never worked around.
+# The pictures trickle in behind the sales: 15 s apart is 5,760 a day, several
+# times what a day of sales needs. A refusal is their "slow down" and is
+# obeyed for an hour, never worked around.
 PICTURE_PAUSE_S = 15
 REFUSED_WAIT = timedelta(hours=1)
 # "3 Hours Ago" is rounded down, so the same sale is placed up to an hour
@@ -227,6 +226,29 @@ def _fetch_page() -> str:
     return r.content.decode("utf-8", "replace")
 
 
+_ARTWORK = re.compile(r"/(images/artworkimages/medium/\d+|images-medium(?:-\d+)?)/([^/?]+)\.jpg")
+
+
+def artwork_url(preview: str) -> str:
+    """The plain artwork behind the framed preview the sales page shows, or ''.
+
+    MEASURED 2026-12-26: FineArtAmerica will not draw new previews for our
+    server (403), but serves the plain artwork openly (23 of 23), and an
+    artwork without its frame says more about the niche. The address is the
+    one every listing page names as its own picture (og:image).
+    """
+    host = urlparse(preview)
+    m = _ARTWORK.search(preview)
+    if host.scheme != "https" or not (host.hostname or "").endswith(".fineartamerica.com") or not m:
+        return ""
+    folder, name = m.groups()
+    folder = (folder.replace("/medium/", "/mediumlarge/") if "artworkimages" in folder
+              else folder.replace("images-medium", "images-medium-large"))
+    if "/canvas-print/" in preview:
+        name = name.removesuffix("-canvas-print")
+    return f"https://images.fineartamerica.com/{folder}/{name}.jpg"
+
+
 def picture_name(url: str) -> str:
     return hashlib.sha1(url.encode("utf-8")).hexdigest()[:20] + ".jpg"
 
@@ -241,8 +263,8 @@ def pictures_waiting(rows: list[dict] | None = None) -> list[str]:
     failed MAX_TRIES times for its own reasons is given up on."""
     folder = _dir() / "pictures"
     have = {p.name for p in folder.glob("*.jpg")} if folder.exists() else set()
-    urls = dict.fromkeys(s["picture_url"] for s in (sales() if rows is None else rows) if s["picture_url"])
-    return [u for u in urls if picture_name(u) not in have
+    urls = dict.fromkeys(artwork_url(s["picture_url"]) for s in (sales() if rows is None else rows))
+    return [u for u in urls if u and picture_name(u) not in have
             and _pictures["tries"].get(u, 0) < MAX_TRIES]
 
 
@@ -259,10 +281,6 @@ def fetch_pictures() -> int:
             if not state()["on"]:
                 break
             try:
-                host = urlparse(url)
-                if host.scheme != "https" or not (host.hostname or "").endswith(".fineartamerica.com"):
-                    _pictures["tries"][url] = MAX_TRIES
-                    continue
                 data = imagefetch.download_bytes(url)
                 if imagefetch.sniff_format(data[:16]) != "jpeg":
                     raise RuntimeError("not a JPEG")
@@ -272,11 +290,13 @@ def fetch_pictures() -> int:
                 tmp.replace(target)
                 saved += 1
             except Exception as e:       # noqa: BLE001 — counted on the page
+                # Counted for a refusal too: one picture that is always
+                # refused must not hold up all the others for good.
+                _pictures["tries"][url] = _pictures["tries"].get(url, 0) + 1
                 if getattr(e, "status", None) in (403, 429):
                     _pictures["wait_until"] = datetime.utcnow() + REFUSED_WAIT
                     log.warning("FineArtAmerica refused a picture; waiting an hour: %s", e)
                     break
-                _pictures["tries"][url] = _pictures["tries"].get(url, 0) + 1
                 log.warning("Sales page picture not saved: %s", e)
             time.sleep(PICTURE_PAUSE_S)
     finally:
@@ -358,7 +378,8 @@ def sales_of(day: str) -> list[dict]:
     for s in sales():
         if s["slot"][:10] != day:
             continue
-        name = picture_name(s["picture_url"]) if s["picture_url"] else ""
+        url = artwork_url(s["picture_url"])
+        name = picture_name(url) if url else ""
         sold = to_local(datetime.fromisoformat(s["sold_at"]))
         out.append({"title": s["title"], "artist": s["artist"], "place": s["place"],
                     "product": s["product"].replace("-", " "),

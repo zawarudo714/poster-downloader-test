@@ -15,6 +15,7 @@ cost far more to read, answer a different question, and on a mounted working
 copy `git status` cannot refresh its index — it reports stale answers with
 no warning.
 
+- **2026-12-26 03:01** · `[178.105.34.144]` · `2d5127fc` · v349 · v349: What sells page: saves FineArtAmerica's recently sold prints six times a day for 30 days, with pictures
 - **2026-12-25 16:37** · `[178.105.34.144]` · `bbee772f` · v348 · v348: Diagnostics no longer calls quotes waiting to be drawn again lost work
 - **2026-12-25 15:10** · `[178.105.34.144]` · `cbf605ff` · v347 · v347: scrap-and-start-again job for quote posters (not run yet); a fixed text no longer redraws a live quote
 - **2026-12-23 11:58** · `[178.105.34.144]` · `d73bf6e0` · v346 · v346: teaching round (FINE, KEEP and replaced pictures) and the Examples page, hidden from the worker until SHOW; the top bar fits a phone again
@@ -44,4 +45,3 @@ no warning.
 - **2026-12-08 16:27** · `[178.105.34.144]` · `b402cbbe` · v322 · v322: the 'is the upload machine still working' check now sees the uploader (a reported upload keeps the machine's name; failures count as work), so a running batch is not marked stale
 - **2026-12-08 16:22** · `[178.105.34.144]` · `5216aea0` · v321 · v321: uploader signs in again when FAA signs it out mid-run (node 1.38.0); a working upload batch is no longer marked stale or released by RELEASE ALL STALE; a stopped run's leftover uploads go back to the queue at the node's next ask
 - **2026-12-08 13:20** · `[178.105.34.144]` · `56fea192` · v320 · v320: one-click project buttons in the top bar (TR Travel Locations, QU Quote Posters), current one filled
-- **2026-12-08 13:11** · `[178.105.34.144]` · `c4c4744a` · v319 · v319: sales start date per account (earnings); listing check for one account or all; listing check start count no longer doubled

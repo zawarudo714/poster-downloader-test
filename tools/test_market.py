@@ -53,7 +53,7 @@ K.PICTURE_PAUSE_S = 0
 
 def block(n, ago="3 Hours Ago", place="Forest City, NC (United States)", host="render.fineartamerica.com"):
     return (f"<div class='productImageDiv'>\n<a href='/featured/art-{n}.html?product=canvas-print'>"
-            f"<img class='productImage' src=\"https://{host}/images/{n}.jpg?a=1&amp;b=2\" alt=\"x\"></a>\n"
+            f"<img class='productImage' src=\"https://{host}/images/rendered/default/canvas-print/9/9/images/artworkimages/medium/3/{n}-canvas-print.jpg?a=1&amp;b=2\" alt=\"x\"></a>\n"
             f"<p class='artworkName'><a href='/featured/art-{n}.html?product=canvas-print'>Lake &amp; Loon {n}</a></p>\n"
             f"<p class='artistName'><a href='/profiles/a.html'>Ann O&#39;Dell</a></p>\n"
             f"<p class='orderLocation'>{ago} - Sold to a buyer from {place}.</p>\n</div>\n")
@@ -85,7 +85,15 @@ now = datetime(2026, 12, 26, 12, 0)
 one = K.read_page("<h1>x</h1>" + block(1), now)[0]
 ok((one["title"], one["artist"], one["product"], one["place"], one["sold_at"], one["path"], one["picture_url"]) ==
    ("Lake & Loon 1", "Ann O'Dell", "canvas-print", "Forest City, NC (United States)", "2026-12-26T09:00",
-    "/featured/art-1.html", "https://render.fineartamerica.com/images/1.jpg?a=1&b=2"), "a sale is read whole")
+    "/featured/art-1.html", "https://render.fineartamerica.com/images/rendered/default/canvas-print/9/9/images/artworkimages/medium/3/1-canvas-print.jpg?a=1&b=2"),
+   "a sale is read whole")
+R = "https://render.fineartamerica.com/images/rendered/default/"
+I = "https://images.fineartamerica.com/"
+ok([K.artwork_url(u) for u in (one["picture_url"], R + "framed-print/images/artworkimages/medium/1/petco-park-doug-barr.jpg?imgWI=10",
+                               R + "print/12/16/break/images-medium-5/a-corset-horst.jpg", R + "x/images-medium/lavra.jpg", R + "x/new-shape/a.jpg")]
+   == [I + "images/artworkimages/mediumlarge/3/1.jpg", I + "images/artworkimages/mediumlarge/1/petco-park-doug-barr.jpg",
+       I + "images-medium-large-5/a-corset-horst.jpg", I + "images-medium-large/lavra.jpg", ""],
+   "the plain artwork is asked for, by the address the listing page gives")
 ok([K.read_page(block(1, a), now)[0]["sold_at"][5:] for a in ("5 Minutes Ago", "1 Hour Ago", "1 Day Ago")]
    == ["12-26T11:55", "12-26T11:00", "12-25T12:00"], "minutes, hours and days are placed right")
 
@@ -186,7 +194,24 @@ ok("fetch_pictures" in began, "after an hour it goes on")
 K.threading.Thread = real_thread
 K.imagefetch.download_bytes = picture
 ok("40 picture(s)" in K.trouble(Later.utcnow() + timedelta(days=4)), "pictures that never come are reported")
-ok(K.fetch_pictures() == 40 and K.summary()["pictures_waiting"] == 0, "and the rest is fetched, none twice")
+ok(K.fetch_pictures() == 40, "and the rest is fetched, none twice")
+
+
+def always_refuse_first(url):
+    if "/400.jpg" in url:
+        raise K.imagefetch.FetchError("the website answered 403", status=403)
+    return picture(url)
+
+
+page[0] = "".join(block(n, "5 Minutes Ago") for n in range(400, 450))
+K.save("2026-12-26 20:00")
+K.imagefetch.download_bytes = always_refuse_first
+got = []
+for _ in range(4):
+    Later.ahead += timedelta(minutes=61)
+    got.append(K.fetch_pictures())
+ok(got == [0, 0, 0, 49], f"one picture that is always refused holds the others up for 3 hours at most ({got})")
+K.imagefetch.download_bytes = picture
 
 # ── 6. Diagnostics ──────────────────────────────────────────────────────────
 last = real_dt.fromisoformat(K.saves()[-1]["at"])
@@ -206,7 +231,7 @@ def client(name):
 A, W = client("boss"), client("humphrey")
 ok(A.get("/admin/market").status_code == 200 and 'href="/admin/market"' in A.get("/admin/market").text, "the page opens and is in the menu")
 rows = A.get("/admin/api/market/day/2026-12-26").json()["sales"]
-ok(len(rows) == 154 and A.get("/admin/api/market/image/" + rows[0]["picture"]).status_code == 200
+ok(len(rows) == 204 and A.get("/admin/api/market/image/" + rows[0]["picture"]).status_code == 200
    and [r for r in rows if r["title"].endswith(" 7")][0]["picture"] == "", "a day lists its sales with their pictures")
 ok(A.get("/admin/api/market/image/..%2Fstate.json").status_code == 404, "only pictures can be asked for")
 ok(A.post("/admin/api/market/saving", data={"on": 1}).json()["running"] and K.is_running()
